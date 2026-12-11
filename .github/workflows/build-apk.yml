@@ -1,0 +1,78 @@
+name: Build SHOP TIME MASTER Native APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        if: hashFiles('package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install & Build Web App Bundle
+        if: hashFiles('package.json') != ''
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
+          ANDROID_DIR="."
+          if [ -d "android-studio-project" ]; then ANDROID_DIR="android-studio-project"; fi
+          if [ -d "ShopTimeMaster" ]; then ANDROID_DIR="ShopTimeMaster"; fi
+          rm -rf "$ANDROID_DIR/app/src/main/assets/www"
+          mkdir -p "$ANDROID_DIR/app/src/main/assets/www"
+          cp -r dist/* "$ANDROID_DIR/app/src/main/assets/www/"
+          rm -rf "$ANDROID_DIR/app/src/main/assets/www/downloads" "$ANDROID_DIR/app/src/main/assets/www/assets/aistudio"
+
+      - name: Set up Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configure Android SDK & Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+          sudo mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" 2>/dev/null || mkdir -p "$SDK_ROOT/licenses" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
+          sudo chown "$(id -u):$(id -g)" "$SDK_ROOT" "$SDK_ROOT/licenses" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" 2>/dev/null || true
+          sudo chmod -R u+rwX "$SDK_ROOT/licenses" 2>/dev/null || true
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\ne9acab5b5fbb560a72cfaecce8946896ff6aab9d\n" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_ROOT/licenses/google-gdk-license"
+          printf "\n859f317696f67ef3d7f30a50a5560e7834b43903\n" > "$SDK_ROOT/licenses/android-sdk-arm-dbt-license"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Native Debug APK
+        run: |
+          ANDROID_DIR="."
+          if [ -d "android-studio-project" ]; then ANDROID_DIR="android-studio-project"; fi
+          if [ -d "ShopTimeMaster" ]; then ANDROID_DIR="ShopTimeMaster"; fi
+          cd "$ANDROID_DIR"
+          rm -rf local.properties .gradle app/build dist-apk
+          gradle assembleDebug --no-daemon --console=plain
+          mkdir -p dist-apk
+          APK_FILE=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK_FILE" ]; then echo "No APK produced"; exit 1; fi
+          cp "$APK_FILE" dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk
+
+      - name: Upload Native APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHOP-TIME-MASTER-v3.0.0-native
+          path: '**/dist-apk/SHOP-TIME-MASTER-v3.0.0-native.apk'

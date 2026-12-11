@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1712" />
+      <stop offset="100%" stop-color="#080C0A" />
+    </linearGradient>
+    <linearGradient id="emGrad" x1="120" y1="100" x2="392" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="28" y="28" width="456" height="456" rx="92" stroke="#10B981" stroke-opacity="0.24" stroke-width="6" />
+  <!-- Shop roof awning -->
+  <path d="M124 196L152 132H360L388 196" stroke="url(#emGrad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M116 196H396" stroke="url(#emGrad)" stroke-width="26" stroke-linecap="round" />
+  <!-- Clock dial inside storefront -->
+  <circle cx="256" cy="300" r="92" stroke="url(#emGrad)" stroke-width="24" fill="#0B1410" />
+  <path d="M256 248V300L294 322" stroke="#FBBF24" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="256" cy="300" r="10" fill="#34D399" />
+</svg>

@@ -1,0 +1,966 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection validation sentinel
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------- Global Security Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapOwner() {
+      return isSignedIn() && request.auth.token.email == 'rasidulhasanifty@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapOwner() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveEmployee(uid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/employees/$(uid)) &&
+        get(/databases/$(database)/documents/employees/$(uid)).data.status == 'ACTIVE';
+    }
+
+    function isValidEmployeeDoc(data, pathUid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'shopId', 'role', 'status',
+          'hourlyRateBdt', 'dailyTargetHours', 'canManualCheckIn',
+          'isCheckedIn', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'designation', 'shopId', 'role', 'status',
+          'hourlyRateBdt', 'dailyTargetHours', 'shiftStart', 'shiftEnd',
+          'canManualCheckIn', 'isCheckedIn', 'inviteCode', 'lastCheckInMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == pathUid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 80)) &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.role in ['ADMIN', 'MANAGER', 'EMPLOYEE'] &&
+        data.status in ['ACTIVE', 'PENDING', 'SUSPENDED'] &&
+        data.hourlyRateBdt is number && data.hourlyRateBdt >= 0 && data.hourlyRateBdt <= 100000 &&
+        data.dailyTargetHours is number && data.dailyTargetHours >= 1 && data.dailyTargetHours <= 24 &&
+        (!('shiftStart' in data) || (data.shiftStart is string && data.shiftStart.size() <= 8)) &&
+        (!('shiftEnd' in data) || (data.shiftEnd is string && data.shiftEnd.size() <= 8)) &&
+        data.canManualCheckIn is bool &&
+        data.isCheckedIn is bool &&
+        (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32)) &&
+        (!('lastCheckInMs' in data) || (data.lastCheckInMs is number && data.lastCheckInMs >= 0)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateContact(data, pathUid) {
+      return data.keys().hasAll(['uid', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'emergencyNote', 'updatedAt']) &&
+        data.uid is string && data.uid == pathUid && isValidId(data.uid) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('emergencyNote' in data) || (data.emergencyNote is string && data.emergencyNote.size() <= 240)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShop(data, pathShopId) {
+      return data.keys().hasAll([
+          'id', 'name', 'ownerUid', 'geofenceRadius', 'dailyTargetMinutes',
+          'lockEmployeeManualEdit', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'address', 'latitude', 'longitude', 'geofenceRadius',
+          'dailyTargetMinutes', 'weeklyTargetMinutes', 'monthlyTargetMinutes',
+          'preferredStart', 'preferredEnd', 'breakMinutes',
+          'lockEmployeeManualEdit', 'requireApprovalForJoin', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathShopId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        (!('latitude' in data) || data.latitude is number) &&
+        (!('longitude' in data) || data.longitude is number) &&
+        data.geofenceRadius is number && data.geofenceRadius >= 5 && data.geofenceRadius <= 2000 &&
+        data.dailyTargetMinutes is number && data.dailyTargetMinutes >= 60 && data.dailyTargetMinutes <= 1440 &&
+        (!('weeklyTargetMinutes' in data) || (data.weeklyTargetMinutes is number && data.weeklyTargetMinutes >= 60)) &&
+        (!('monthlyTargetMinutes' in data) || (data.monthlyTargetMinutes is number && data.monthlyTargetMinutes >= 60)) &&
+        (!('preferredStart' in data) || (data.preferredStart is string && data.preferredStart.size() <= 8)) &&
+        (!('preferredEnd' in data) || (data.preferredEnd is string && data.preferredEnd.size() <= 8)) &&
+        (!('breakMinutes' in data) || (data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 360)) &&
+        data.lockEmployeeManualEdit is bool &&
+        (!('requireApprovalForJoin' in data) || data.requireApprovalForJoin is bool) &&
+        data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, pathCode) {
+      return data.keys().hasAll([
+          'code', 'shopId', 'designation', 'hourlyRateBdt',
+          'dailyTargetHours', 'status', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'shopId', 'designation', 'hourlyRateBdt',
+          'dailyTargetHours', 'status', 'createdBy', 'createdAt'
+        ]) &&
+        data.code is string && data.code == pathCode && isValidId(data.code) &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 80 &&
+        data.hourlyRateBdt is number && data.hourlyRateBdt >= 0 && data.hourlyRateBdt <= 100000 &&
+        data.dailyTargetHours is number && data.dailyTargetHours >= 1 && data.dailyTargetHours <= 24 &&
+        data.status in ['OPEN', 'REVOKED'] &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSession(data, pathSessionId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'employeeName', 'shopId', 'checkInMs',
+          'source', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'employeeName', 'shopId', 'checkInMs', 'checkOutMs',
+          'source', 'status', 'outsideReason', 'notes', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathSessionId && isValidId(data.id) &&
+        data.uid is string && isValidId(data.uid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.checkInMs is number && data.checkInMs > 0 &&
+        (!('checkOutMs' in data) || (data.checkOutMs is number && data.checkOutMs >= data.checkInMs)) &&
+        data.source in ['MANUAL', 'GPS', 'ADMIN_OVERRIDE'] &&
+        data.status in ['ACTIVE', 'COMPLETED', 'NEEDS_REVIEW', 'APPROVED', 'REJECTED'] &&
+        (!('outsideReason' in data) || (data.outsideReason is string && data.outsideReason.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffRequest(data, pathReqId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'employeeName', 'shopId', 'type',
+          'title', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'employeeName', 'shopId', 'type',
+          'title', 'reason', 'requestedMinutes', 'status',
+          'adminReply', 'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathReqId && isValidId(data.id) &&
+        data.uid is string && isValidId(data.uid) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.type in ['LEAVE', 'OUTSIDE_WORK', 'TIME_CORRECTION', 'LATE_NOTICE'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500 &&
+        (!('requestedMinutes' in data) || (data.requestedMinutes is number && data.requestedMinutes >= 0 && data.requestedMinutes <= 43200)) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 400)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAlertBroadcast(data, pathAlertId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'targetUid', 'senderUid', 'senderName',
+          'senderRole', 'category', 'title', 'body', 'requireAck', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shopId', 'targetUid', 'senderUid', 'senderName',
+          'senderRole', 'category', 'title', 'body', 'requireAck', 'createdAt'
+        ]) &&
+        data.id is string && data.id == pathAlertId && isValidId(data.id) &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.targetUid is string && isValidId(data.targetUid) &&
+        data.senderUid is string && isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.senderRole in ['ADMIN', 'EMPLOYEE'] &&
+        data.category in ['URGENT', 'SHIFT', 'ATTENDANCE', 'TARGET', 'ANNOUNCEMENT', 'SOS'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        data.requireAck is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAlertAck(data, pathUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'acknowledgedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'acknowledgedAt']) &&
+        data.uid is string && data.uid == pathUid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.acknowledgedAt is timestamp;
+    }
+
+    function isValidAuditEntry(data, pathLogId) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'detail', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUid', 'actorName', 'action', 'targetUid', 'detail', 'createdAt']) &&
+        data.id is string && data.id == pathLogId && isValidId(data.id) &&
+        data.actorUid is string && isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+        data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------- V3 Cross-Device Sync Primitives ----------
+    function isV3ShopOwner(shopId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/v3Shops/$(shopId)) && (
+          get(/databases/$(database)/documents/v3Shops/$(shopId)).data.ownerAuthUid == request.auth.uid ||
+          isBootstrapOwner()
+        );
+    }
+
+    function isV3ShopMember(shopId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/v3Shops/$(shopId)/members/$(request.auth.uid));
+    }
+
+    function getV3Member(shopId) {
+      return get(/databases/$(database)/documents/v3Shops/$(shopId)/members/$(request.auth.uid)).data;
+    }
+
+    function isValidV3Shop(data, pathShopId) {
+      return data.keys().hasAll([
+          'id', 'shopCode', 'ownerAuthUid', 'ownerId', 'name', 'geofenceRadius',
+          'preferredStart', 'preferredEnd', 'dailyTargetHours', 'isOpen',
+          'lockEmployeeManualCheckIn', 'autoGeofenceEnabled', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shopCode', 'ownerAuthUid', 'ownerId', 'name',
+          'latitude', 'longitude', 'geofenceRadius', 'preferredStart', 'preferredEnd',
+          'dailyTargetHours', 'breakMinutes', 'lateGraceMinutes', 'earlyLeaveGraceMinutes',
+          'overtimeMultiplier', 'isOpen', 'lastOpenedAt', 'lastOpenedByName',
+          'lastClosedAt', 'lastClosedByName', 'lockEmployeeManualCheckIn',
+          'autoGeofenceEnabled', 'motivationalMessage', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathShopId && isValidId(data.id) &&
+        data.shopCode is string && data.shopCode.size() >= 4 && data.shopCode.size() <= 32 &&
+        isValidId(data.shopCode) &&
+        data.ownerAuthUid is string && isValidId(data.ownerAuthUid) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('latitude' in data) || data.latitude == null || data.latitude is number) &&
+        (!('longitude' in data) || data.longitude == null || data.longitude is number) &&
+        data.geofenceRadius is number && data.geofenceRadius >= 5 && data.geofenceRadius <= 2000 &&
+        data.preferredStart is string && data.preferredStart.size() >= 4 && data.preferredStart.size() <= 8 &&
+        data.preferredEnd is string && data.preferredEnd.size() >= 4 && data.preferredEnd.size() <= 8 &&
+        data.dailyTargetHours is number && data.dailyTargetHours >= 1 && data.dailyTargetHours <= 24 &&
+        (!('breakMinutes' in data) || (data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 360)) &&
+        (!('lateGraceMinutes' in data) || (data.lateGraceMinutes is number && data.lateGraceMinutes >= 0 && data.lateGraceMinutes <= 180)) &&
+        (!('earlyLeaveGraceMinutes' in data) || (data.earlyLeaveGraceMinutes is number && data.earlyLeaveGraceMinutes >= 0 && data.earlyLeaveGraceMinutes <= 180)) &&
+        (!('overtimeMultiplier' in data) || (data.overtimeMultiplier is number && data.overtimeMultiplier >= 1 && data.overtimeMultiplier <= 5)) &&
+        data.isOpen is bool &&
+        (!('lastOpenedAt' in data) || data.lastOpenedAt == null || (data.lastOpenedAt is number && data.lastOpenedAt >= 0)) &&
+        (!('lastOpenedByName' in data) || data.lastOpenedByName == null || (data.lastOpenedByName is string && data.lastOpenedByName.size() <= 120)) &&
+        (!('lastClosedAt' in data) || data.lastClosedAt == null || (data.lastClosedAt is number && data.lastClosedAt >= 0)) &&
+        (!('lastClosedByName' in data) || data.lastClosedByName == null || (data.lastClosedByName is string && data.lastClosedByName.size() <= 120)) &&
+        data.lockEmployeeManualCheckIn is bool &&
+        data.autoGeofenceEnabled is bool &&
+        (!('motivationalMessage' in data) || (data.motivationalMessage is string && data.motivationalMessage.size() <= 400)) &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidV3Member(data, pathShopId, pathUid) {
+      return data.keys().hasAll([
+          'uid', 'shopId', 'shopCode', 'employeeId', 'portalUserId',
+          'role', 'displayName', 'joinedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'shopId', 'shopCode', 'employeeId', 'portalUserId',
+          'role', 'displayName', 'joinedAt'
+        ]) &&
+        data.uid is string && data.uid == pathUid && isValidId(data.uid) &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.shopCode is string && data.shopCode.size() >= 4 && data.shopCode.size() <= 32 &&
+        isValidId(data.shopCode) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.portalUserId is string && data.portalUserId.size() >= 1 && data.portalUserId.size() <= 64 &&
+        data.role in ['ADMIN', 'EMPLOYEE'] &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidV3Employee(data, pathShopId, pathEmpId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'employeeCode', 'userId', 'role', 'status', 'name',
+          'salaryType', 'hourlyRateBdt', 'dailySalaryBdt', 'monthlySalaryBdt',
+          'shiftName', 'shiftStart', 'shiftEnd', 'workingHours', 'breakMinutes',
+          'weeklyHoliday', 'canManualCheckIn', 'canCloseShop', 'isCheckedIn',
+          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shopId', 'employeeCode', 'userId', 'role', 'status', 'name',
+          'position', 'joiningDate', 'responsibilities', 'salaryType',
+          'hourlyRateBdt', 'dailySalaryBdt', 'monthlySalaryBdt', 'shiftId',
+          'shiftName', 'shiftStart', 'shiftEnd', 'workingHours', 'breakMinutes',
+          'weeklyHoliday', 'canManualCheckIn', 'canCloseShop', 'isCheckedIn',
+          'lastCheckInMs', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathEmpId && isValidId(data.id) &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 32 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 64 &&
+        data.role in ['ADMIN', 'EMPLOYEE'] &&
+        data.status in ['ACTIVE', 'SUSPENDED'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('position' in data) || (data.position is string && data.position.size() <= 80)) &&
+        (!('joiningDate' in data) || (data.joiningDate is string && data.joiningDate.size() <= 16)) &&
+        (!('responsibilities' in data) || (data.responsibilities is string && data.responsibilities.size() <= 240)) &&
+        data.salaryType in ['MONTHLY', 'DAILY', 'HOURLY'] &&
+        data.hourlyRateBdt is number && data.hourlyRateBdt >= 0 && data.hourlyRateBdt <= 100000 &&
+        data.dailySalaryBdt is number && data.dailySalaryBdt >= 0 && data.dailySalaryBdt <= 500000 &&
+        data.monthlySalaryBdt is number && data.monthlySalaryBdt >= 0 && data.monthlySalaryBdt <= 5000000 &&
+        (!('shiftId' in data) || (data.shiftId is string && data.shiftId.size() <= 64)) &&
+        data.shiftName is string && data.shiftName.size() <= 60 &&
+        data.shiftStart is string && data.shiftStart.size() <= 8 &&
+        data.shiftEnd is string && data.shiftEnd.size() <= 8 &&
+        data.workingHours is number && data.workingHours >= 1 && data.workingHours <= 24 &&
+        data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 360 &&
+        data.weeklyHoliday is number && data.weeklyHoliday >= 0 && data.weeklyHoliday <= 6 &&
+        data.canManualCheckIn is bool &&
+        data.canCloseShop is bool &&
+        data.isCheckedIn is bool &&
+        (!('lastCheckInMs' in data) || data.lastCheckInMs == null || (data.lastCheckInMs is number && data.lastCheckInMs >= 0)) &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidV3Notice(data, pathShopId, pathNoticeId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'targetEmployeeId', 'senderId', 'senderName',
+          'senderRole', 'category', 'title', 'body', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shopId', 'targetEmployeeId', 'senderId', 'senderName',
+          'senderRole', 'category', 'title', 'body', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.id is string && data.id == pathNoticeId && isValidId(data.id) &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.targetEmployeeId is string && isValidId(data.targetEmployeeId) &&
+        data.senderId is string && isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.senderRole in ['ADMIN', 'EMPLOYEE'] &&
+        data.category in ['MOTIVATION', 'URGENT', 'SHIFT', 'FINE_NOTICE', 'PAYOUT', 'SOS'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidV3Request(data, pathShopId, pathReqId) {
+      return data.keys().hasAll([
+          'id', 'requestCode', 'shopId', 'employeeId', 'employeeName',
+          'type', 'title', 'reason', 'status', 'createdAtMs', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'requestCode', 'shopId', 'employeeId', 'employeeName',
+          'type', 'title', 'reason', 'requestedMinutes', 'requestedAmountBdt',
+          'status', 'adminReply', 'reviewedByName', 'createdAtMs', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathReqId && isValidId(data.id) &&
+        data.requestCode is string && data.requestCode.size() >= 1 && data.requestCode.size() <= 32 &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.type in [
+          'CLOSE_SHOP', 'LEAVE', 'OUTSIDE_WORK', 'TIME_CORRECTION',
+          'SHIFT_CHANGE', 'LATE_NOTICE', 'EARLY_LEAVE', 'ADVANCE_SALARY',
+          'PAYMENT_REQUEST', 'OTHER'
+        ] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500 &&
+        (!('requestedMinutes' in data) || (data.requestedMinutes is number && data.requestedMinutes >= 0 && data.requestedMinutes <= 43200)) &&
+        (!('requestedAmountBdt' in data) || (data.requestedAmountBdt is number && data.requestedAmountBdt >= 0 && data.requestedAmountBdt <= 500000)) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 400)) &&
+        (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 100)) &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidV3Attendance(data, pathShopId, pathLogId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'employeeId', 'employeeName', 'checkInMs',
+          'source', 'status', 'breakMinutes', 'lateMinutes',
+          'earlyLeaveMinutes', 'overtimeMinutes', 'createdAtMs', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shopId', 'employeeId', 'employeeName', 'checkInMs', 'checkOutMs',
+          'source', 'checkOutSource', 'status', 'breakMinutes', 'lateMinutes',
+          'earlyLeaveMinutes', 'overtimeMinutes', 'geofenceVerified',
+          'distanceMeters', 'outsideReason', 'notes', 'adminNote',
+          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pathLogId && isValidId(data.id) &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.checkInMs is number && data.checkInMs > 0 &&
+        (!('checkOutMs' in data) || data.checkOutMs == null || (data.checkOutMs is number && data.checkOutMs >= data.checkInMs)) &&
+        data.source in ['MANUAL', 'GPS', 'ADMIN_OVERRIDE'] &&
+        (!('checkOutSource' in data) || data.checkOutSource in ['MANUAL', 'GPS', 'ADMIN_OVERRIDE']) &&
+        data.status in ['ACTIVE', 'COMPLETED', 'APPROVED', 'REJECTED'] &&
+        data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 600 &&
+        data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 1440 &&
+        data.earlyLeaveMinutes is number && data.earlyLeaveMinutes >= 0 && data.earlyLeaveMinutes <= 1440 &&
+        data.overtimeMinutes is number && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 1440 &&
+        (!('geofenceVerified' in data) || data.geofenceVerified is bool) &&
+        (!('distanceMeters' in data) || (data.distanceMeters is number && data.distanceMeters >= 0)) &&
+        (!('outsideReason' in data) || (data.outsideReason is string && data.outsideReason.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidV3WalletTx(data, pathShopId, pathTxId) {
+      return data.keys().hasAll([
+          'id', 'txCode', 'shopId', 'employeeId', 'employeeName', 'type',
+          'amountBdt', 'method', 'paymentStatus', 'reasonCategory', 'note',
+          'actorId', 'actorName', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'txCode', 'shopId', 'employeeId', 'employeeName', 'type',
+          'amountBdt', 'method', 'paymentStatus', 'reasonCategory', 'note',
+          'actorId', 'actorName', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.id is string && data.id == pathTxId && isValidId(data.id) &&
+        data.txCode is string && data.txCode.size() >= 1 && data.txCode.size() <= 32 &&
+        data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
+        data.employeeId is string && isValidId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+        data.type in ['SALARY_PAYOUT', 'ADVANCE_SALARY', 'FINE_CUT', 'BONUS', 'OVERTIME', 'ADJUSTMENT'] &&
+        data.amountBdt is number && data.amountBdt >= 0 && data.amountBdt <= 5000000 &&
+        data.method in ['CASH', 'BKASH', 'NAGAD', 'BANK', 'DEDUCTION'] &&
+        data.paymentStatus in ['COMPLETED', 'PARTIAL', 'PENDING'] &&
+        data.reasonCategory is string && data.reasonCategory.size() <= 80 &&
+        data.note is string && data.note.size() <= 400 &&
+        data.actorId is string && isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Trusted Admin Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() &&
+        incoming().keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Shared Shop Config (Admin controls policies & coordinates)
+    match /shops/{shopId} {
+      allow get: if isValidId(shopId) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(shopId) && isAdmin() &&
+        isValidShop(incoming(), shopId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(shopId) && isAdmin() &&
+        isValidShop(incoming(), shopId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(shopId) && isAdmin();
+    }
+
+    // Employees Operational Profile (Owner reads own profile; Admin reads/lists/manages all)
+    match /employees/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId) && isValidEmployeeDoc(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().role == 'EMPLOYEE' &&
+            (
+              incoming().status == 'PENDING' ||
+              (
+                incoming().status == 'ACTIVE' &&
+                'inviteCode' in incoming() &&
+                isValidId(incoming().inviteCode) &&
+                exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteCode)) &&
+                get(/databases/$(database)/documents/staffInvites/$(incoming().inviteCode)).data.status == 'OPEN'
+              )
+            )
+          )
+        );
+
+      allow update: if isValidId(userId) && isValidEmployeeDoc(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().shopId == existing().shopId &&
+            incoming().hourlyRateBdt == existing().hourlyRateBdt &&
+            incoming().dailyTargetHours == existing().dailyTargetHours &&
+            incoming().canManualCheckIn == existing().canManualCheckIn &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'isCheckedIn', 'lastCheckInMs', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Isolated PII Contact Details
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+        allow create: if isValidId(userId) && isValidId(docId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPrivateContact(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPrivateContact(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    // Admin Staff Invites
+    match /staffInvites/{inviteCode} {
+      allow get: if isValidId(inviteCode) && isSignedIn() && (isAdmin() || (resource != null && resource.data.status == 'OPEN'));
+      allow list: if isAdmin();
+      allow create: if isValidId(inviteCode) && isAdmin() &&
+        isValidInvite(incoming(), inviteCode) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(inviteCode) && isAdmin() &&
+        isValidInvite(incoming(), inviteCode) &&
+        incoming().code == existing().code &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(inviteCode) && isAdmin();
+    }
+
+    // Cloud Attendance Sessions
+    match /attendanceSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isAdmin() || isOwner(resource.data.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(sessionId) && isValidSession(incoming(), sessionId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(incoming().uid) &&
+            isActiveEmployee(request.auth.uid) &&
+            incoming().source != 'ADMIN_OVERRIDE' &&
+            incoming().status in ['ACTIVE', 'COMPLETED']
+          )
+        );
+
+      allow update: if isValidId(sessionId) && isValidSession(incoming(), sessionId) &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid &&
+        incoming().shopId == existing().shopId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().uid) &&
+            isActiveEmployee(request.auth.uid) &&
+            existing().status == 'ACTIVE' &&
+            incoming().source == existing().source &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['checkOutMs', 'status', 'outsideReason', 'notes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // Employee Requests (Leave / Outside Errands / Corrections)
+    match /staffRequests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || isOwner(resource.data.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(requestId) && isValidStaffRequest(incoming(), requestId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().status == 'PENDING' &&
+        (isAdmin() || (isOwner(incoming().uid) && isActiveEmployee(request.auth.uid)));
+
+      allow update: if isValidId(requestId) && isValidStaffRequest(incoming(), requestId) &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid &&
+        incoming().shopId == existing().shopId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow delete: if isValidId(requestId) && (
+        isAdmin() ||
+        (isOwner(existing().uid) && existing().status == 'PENDING')
+      );
+    }
+
+    // Real-time Broadcast & Emergency Alerts
+    match /alertsBroadcasts/{alertId} {
+      allow get: if isValidId(alertId) && (
+        isAdmin() ||
+        (isSignedIn() && (resource.data.targetUid == 'ALL' || resource.data.targetUid == request.auth.uid || resource.data.senderUid == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.targetUid == 'ALL' ||
+          resource.data.targetUid == request.auth.uid ||
+          resource.data.senderUid == request.auth.uid
+        )
+      );
+
+      allow create: if isValidId(alertId) && isValidAlertBroadcast(incoming(), alertId) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          (isAdmin() && incoming().senderRole == 'ADMIN') ||
+          (isActiveEmployee(request.auth.uid) && incoming().senderRole == 'EMPLOYEE' && incoming().targetUid == 'ADMINS')
+        );
+
+      allow update: if isValidId(alertId) && isAdmin() &&
+        isValidAlertBroadcast(incoming(), alertId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(alertId) && isAdmin();
+
+      // Acknowledgement Receipts Subcollection (Master Gate checks parent exists)
+      match /acks/{userId} {
+        allow get: if isValidId(alertId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(alertId) && isAdmin();
+        allow create, update: if isValidId(alertId) && isValidId(userId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/alertsBroadcasts/$(alertId)) &&
+          isValidAlertAck(incoming(), userId) &&
+          incoming().acknowledgedAt == request.time;
+        allow delete: if isValidId(alertId) && isValidId(userId) && isAdmin();
+      }
+    }
+
+    // Immutable Admin Audit Log
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        isValidAuditEntry(incoming(), logId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- V3 Cross-Device Live Sync Collections ----------
+    match /v3Shops/{shopId} {
+      allow get: if isValidId(shopId) && isSignedIn() && (
+        resource == null ||
+        isV3ShopOwner(shopId) ||
+        isV3ShopMember(shopId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerAuthUid == request.auth.uid ||
+        isBootstrapOwner()
+      );
+
+      allow create: if isValidId(shopId) &&
+        isOwner(incoming().ownerAuthUid) &&
+        isValidV3Shop(incoming(), shopId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(shopId) &&
+        isValidV3Shop(incoming(), shopId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().shopCode == existing().shopCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(existing().ownerAuthUid) && incoming().ownerAuthUid == existing().ownerAuthUid) ||
+          (isBootstrapOwner() && incoming().ownerAuthUid == request.auth.uid) ||
+          (
+            isV3ShopMember(shopId) &&
+            incoming().ownerAuthUid == existing().ownerAuthUid &&
+            incoming().isOpen == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isOpen', 'lastClosedAt', 'lastClosedByName', 'updatedAtMs', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(shopId) && (isOwner(existing().ownerAuthUid) || isBootstrapOwner());
+
+      // Verified Shop Membership (requires proof of secret shopCode)
+      match /members/{memberUid} {
+        allow get: if isValidId(shopId) && isValidId(memberUid) && (
+          isOwner(memberUid) || isV3ShopOwner(shopId)
+        );
+        allow list: if isV3ShopOwner(shopId);
+        allow create: if isValidId(shopId) && isValidId(memberUid) &&
+          isOwner(memberUid) &&
+          isValidV3Member(incoming(), shopId, memberUid) &&
+          incoming().joinedAt == request.time &&
+          exists(/databases/$(database)/documents/v3Shops/$(shopId)) &&
+          get(/databases/$(database)/documents/v3Shops/$(shopId)).data.shopCode == incoming().shopCode &&
+          (
+            incoming().role == 'EMPLOYEE' ||
+            (
+              incoming().role == 'ADMIN' &&
+              (
+                get(/databases/$(database)/documents/v3Shops/$(shopId)).data.ownerAuthUid == request.auth.uid ||
+                isBootstrapOwner()
+              )
+            )
+          );
+        allow update: if isValidId(shopId) && isValidId(memberUid) &&
+          isValidV3Member(incoming(), shopId, memberUid) &&
+          incoming().uid == existing().uid &&
+          incoming().shopId == existing().shopId &&
+          incoming().shopCode == existing().shopCode &&
+          incoming().joinedAt == existing().joinedAt &&
+          (
+            isV3ShopOwner(shopId) ||
+            (isOwner(memberUid) && incoming().role == existing().role)
+          );
+        allow delete: if isValidId(shopId) && isValidId(memberUid) && (
+          isOwner(memberUid) || isV3ShopOwner(shopId)
+        );
+      }
+
+      // Operational Employee Profiles (zero PII, zero password hashes)
+      match /employees/{employeeId} {
+        allow get: if isValidId(shopId) && isValidId(employeeId) && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          employeeId == getV3Member(shopId).employeeId
+        );
+        allow list: if isSignedIn() && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          resource.data.id == getV3Member(shopId).employeeId
+        );
+        allow create: if isValidId(shopId) && isValidId(employeeId) &&
+          isV3ShopOwner(shopId) &&
+          isValidV3Employee(incoming(), shopId, employeeId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(shopId) && isValidId(employeeId) &&
+          isValidV3Employee(incoming(), shopId, employeeId) &&
+          incoming().id == existing().id &&
+          incoming().shopId == existing().shopId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isV3ShopOwner(shopId) ||
+            (
+              isV3ShopMember(shopId) &&
+              employeeId == getV3Member(shopId).employeeId &&
+              incoming().role == existing().role &&
+              incoming().status == existing().status &&
+              incoming().hourlyRateBdt == existing().hourlyRateBdt &&
+              incoming().dailySalaryBdt == existing().dailySalaryBdt &&
+              incoming().monthlySalaryBdt == existing().monthlySalaryBdt &&
+              incoming().canManualCheckIn == existing().canManualCheckIn &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isCheckedIn', 'lastCheckInMs', 'canCloseShop', 'updatedAtMs', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(shopId) && isValidId(employeeId) && isV3ShopOwner(shopId);
+      }
+
+      // Real-time Cross-Device Notices & SOS & Arrival Alerts
+      match /notices/{noticeId} {
+        allow get: if isValidId(shopId) && isValidId(noticeId) && isV3ShopMember(shopId) && (
+          resource == null ||
+          isV3ShopOwner(shopId) ||
+          resource.data.targetEmployeeId == 'ALL' ||
+          resource.data.targetEmployeeId == getV3Member(shopId).employeeId ||
+          resource.data.senderId == getV3Member(shopId).employeeId
+        );
+        allow list: if isSignedIn() && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          resource.data.targetEmployeeId == 'ALL' ||
+          resource.data.targetEmployeeId == getV3Member(shopId).employeeId ||
+          resource.data.senderId == getV3Member(shopId).employeeId
+        );
+        allow create: if isValidId(shopId) && isValidId(noticeId) &&
+          isV3ShopMember(shopId) &&
+          isValidV3Notice(incoming(), shopId, noticeId) &&
+          incoming().createdAt == request.time &&
+          (
+            isV3ShopOwner(shopId) ||
+            (
+              incoming().senderRole == 'EMPLOYEE' &&
+              incoming().targetEmployeeId == 'ADMINS' &&
+              incoming().senderId == getV3Member(shopId).employeeId
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(shopId) && isValidId(noticeId) && isV3ShopOwner(shopId);
+      }
+
+      // Cross-Device Staff Requests & Withdrawals
+      match /requests/{requestId} {
+        allow get: if isValidId(shopId) && isValidId(requestId) && isV3ShopMember(shopId) && (
+          resource == null ||
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow list: if isSignedIn() && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow create: if isValidId(shopId) && isValidId(requestId) &&
+          isV3ShopMember(shopId) &&
+          isValidV3Request(incoming(), shopId, requestId) &&
+          incoming().status == 'PENDING' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isV3ShopOwner(shopId) ||
+            incoming().employeeId == getV3Member(shopId).employeeId
+          );
+        allow update: if isValidId(shopId) && isValidId(requestId) &&
+          isV3ShopOwner(shopId) &&
+          isValidV3Request(incoming(), shopId, requestId) &&
+          incoming().id == existing().id &&
+          incoming().shopId == existing().shopId &&
+          incoming().employeeId == existing().employeeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(shopId) && isValidId(requestId) && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          (existing().employeeId == getV3Member(shopId).employeeId && existing().status == 'PENDING')
+        );
+      }
+
+      // Cross-Device Attendance Logs
+      match /attendance/{logId} {
+        allow get: if isValidId(shopId) && isValidId(logId) && isV3ShopMember(shopId) && (
+          resource == null ||
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow list: if isSignedIn() && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow create: if isValidId(shopId) && isValidId(logId) &&
+          isV3ShopMember(shopId) &&
+          isValidV3Attendance(incoming(), shopId, logId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isV3ShopOwner(shopId) ||
+            (
+              incoming().employeeId == getV3Member(shopId).employeeId &&
+              incoming().source != 'ADMIN_OVERRIDE' &&
+              incoming().status in ['ACTIVE', 'COMPLETED']
+            )
+          );
+        allow update: if isValidId(shopId) && isValidId(logId) &&
+          isValidV3Attendance(incoming(), shopId, logId) &&
+          incoming().id == existing().id &&
+          incoming().shopId == existing().shopId &&
+          incoming().employeeId == existing().employeeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isV3ShopOwner(shopId) ||
+            (
+              isV3ShopMember(shopId) &&
+              existing().employeeId == getV3Member(shopId).employeeId &&
+              existing().status == 'ACTIVE' &&
+              incoming().source == existing().source &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'checkOutMs', 'checkOutSource', 'status', 'breakMinutes',
+                'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes',
+                'notes', 'updatedAtMs', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(shopId) && isValidId(logId) && isV3ShopOwner(shopId);
+      }
+
+      // Cross-Device Owner-Controlled Wallet Ledger
+      match /wallet/{txId} {
+        allow get: if isValidId(shopId) && isValidId(txId) && isV3ShopMember(shopId) && (
+          resource == null ||
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow list: if isSignedIn() && isV3ShopMember(shopId) && (
+          isV3ShopOwner(shopId) ||
+          resource.data.employeeId == getV3Member(shopId).employeeId
+        );
+        allow create: if isValidId(shopId) && isValidId(txId) &&
+          isV3ShopOwner(shopId) &&
+          isValidV3WalletTx(incoming(), shopId, txId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(shopId) && isValidId(txId) && isV3ShopOwner(shopId);
+      }
+    }
+  }
+}

@@ -1,0 +1,432 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted system administrator registry document keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Shared shop configuration, geofence, work hours, and admin enforcement policies.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 240 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "geofenceRadius": { "type": "number" },
+        "dailyTargetMinutes": { "type": "number" },
+        "weeklyTargetMinutes": { "type": "number" },
+        "monthlyTargetMinutes": { "type": "number" },
+        "preferredStart": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "preferredEnd": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "breakMinutes": { "type": "number" },
+        "lockEmployeeManualEdit": { "type": "boolean" },
+        "requireApprovalForJoin": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerUid", "geofenceRadius", "dailyTargetMinutes", "lockEmployeeManualEdit", "createdAt", "updatedAt"]
+    },
+    "EmployeeProfile": {
+      "title": "EmployeeProfile",
+      "description": "Operational employee shift, role, status, and wage rate record (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["ADMIN", "MANAGER", "EMPLOYEE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING", "SUSPENDED"] },
+        "hourlyRateBdt": { "type": "number" },
+        "dailyTargetHours": { "type": "number" },
+        "shiftStart": { "type": "string", "maxLength": 8 },
+        "shiftEnd": { "type": "string", "maxLength": 8 },
+        "canManualCheckIn": { "type": "boolean" },
+        "isCheckedIn": { "type": "boolean" },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "lastCheckInMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "shopId", "role", "status", "hourlyRateBdt", "dailyTargetHours", "canManualCheckIn", "isCheckedIn", "createdAt", "updatedAt"]
+    },
+    "EmployeePrivateContact": {
+      "title": "EmployeePrivateContact",
+      "description": "Isolated PII document storing employee email and phone strictly restricted to owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "emergencyNote": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Admin-generated staff onboarding invite code with pre-configured designation and wage.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hourlyRateBdt": { "type": "number" },
+        "dailyTargetHours": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "REVOKED"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "shopId", "designation", "hourlyRateBdt", "dailyTargetHours", "status", "createdBy", "createdAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Cloud-synced shop check-in and check-out record for an employee or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkInMs": { "type": "number" },
+        "checkOutMs": { "type": "number" },
+        "source": { "type": "string", "enum": ["MANUAL", "GPS", "ADMIN_OVERRIDE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "NEEDS_REVIEW", "APPROVED", "REJECTED"] },
+        "outsideReason": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "employeeName", "shopId", "checkInMs", "source", "status", "createdAt", "updatedAt"]
+    },
+    "StaffRequest": {
+      "title": "StaffRequest",
+      "description": "Employee leave, outside errand, or time correction request reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["LEAVE", "OUTSIDE_WORK", "TIME_CORRECTION", "LATE_NOTICE"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "requestedMinutes": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminReply": { "type": "string", "maxLength": 400 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "employeeName", "shopId", "type", "title", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AlertBroadcast": {
+      "title": "AlertBroadcast",
+      "description": "Real-time Admin broadcast or Employee SOS alert notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "category": { "type": "string", "enum": ["URGENT", "SHIFT", "ATTENDANCE", "TARGET", "ANNOUNCEMENT", "SOS"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "requireAck": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "targetUid", "senderUid", "senderName", "senderRole", "category", "title", "body", "requireAck", "createdAt"]
+    },
+    "AlertAck": {
+      "title": "AlertAck",
+      "description": "Subcollection document recording an individual user acknowledgement of a broadcast alert.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "acknowledgedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "acknowledgedAt"]
+    },
+    "AdminAuditEntry": {
+      "title": "AdminAuditEntry",
+      "description": "Immutable admin command and role/override audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "action", "detail", "createdAt"]
+    },
+    "V3Shop": {
+      "title": "V3Shop",
+      "description": "V3 cross-device synced shop settings, GPS geofence (5m-2000m), and open/close state (no PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerAuthUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "geofenceRadius": { "type": "number" },
+        "preferredStart": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "preferredEnd": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "dailyTargetHours": { "type": "number" },
+        "breakMinutes": { "type": "number" },
+        "lateGraceMinutes": { "type": "number" },
+        "earlyLeaveGraceMinutes": { "type": "number" },
+        "overtimeMultiplier": { "type": "number" },
+        "isOpen": { "type": "boolean" },
+        "lastOpenedAt": { "type": "number" },
+        "lastOpenedByName": { "type": "string", "maxLength": 120 },
+        "lastClosedAt": { "type": "number" },
+        "lastClosedByName": { "type": "string", "maxLength": 120 },
+        "lockEmployeeManualCheckIn": { "type": "boolean" },
+        "autoGeofenceEnabled": { "type": "boolean" },
+        "motivationalMessage": { "type": "string", "maxLength": 400 },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopCode", "ownerAuthUid", "ownerId", "name", "geofenceRadius", "preferredStart", "preferredEnd", "dailyTargetHours", "isOpen", "lockEmployeeManualCheckIn", "autoGeofenceEnabled", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "V3ShopMember": {
+      "title": "V3ShopMember",
+      "description": "Verified Firebase user membership link inside a V3 shop verified via shopCode.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "portalUserId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "role": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "shopId", "shopCode", "employeeId", "portalUserId", "role", "displayName", "joinedAt"]
+    },
+    "V3Employee": {
+      "title": "V3Employee",
+      "description": "Operational V3 employee profile (no PII or password hashes).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "role": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "position": { "type": "string", "maxLength": 80 },
+        "joiningDate": { "type": "string", "maxLength": 16 },
+        "responsibilities": { "type": "string", "maxLength": 240 },
+        "salaryType": { "type": "string", "enum": ["MONTHLY", "DAILY", "HOURLY"] },
+        "hourlyRateBdt": { "type": "number" },
+        "dailySalaryBdt": { "type": "number" },
+        "monthlySalaryBdt": { "type": "number" },
+        "shiftName": { "type": "string", "maxLength": 60 },
+        "shiftStart": { "type": "string", "maxLength": 8 },
+        "shiftEnd": { "type": "string", "maxLength": 8 },
+        "workingHours": { "type": "number" },
+        "breakMinutes": { "type": "number" },
+        "weeklyHoliday": { "type": "number" },
+        "canManualCheckIn": { "type": "boolean" },
+        "canCloseShop": { "type": "boolean" },
+        "isCheckedIn": { "type": "boolean" },
+        "lastCheckInMs": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "employeeCode", "userId", "role", "status", "name", "salaryType", "hourlyRateBdt", "dailySalaryBdt", "monthlySalaryBdt", "shiftName", "shiftStart", "shiftEnd", "workingHours", "breakMinutes", "weeklyHoliday", "canManualCheckIn", "canCloseShop", "isCheckedIn", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "V3Notice": {
+      "title": "V3Notice",
+      "description": "Real-time cross-device notice, SOS, and arrival/departure alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetEmployeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "category": { "type": "string", "enum": ["MOTIVATION", "URGENT", "SHIFT", "FINE_NOTICE", "PAYOUT", "SOS"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "targetEmployeeId", "senderId", "senderName", "senderRole", "category", "title", "body", "createdAtMs", "createdAt"]
+    },
+    "V3Request": {
+      "title": "V3Request",
+      "description": "Employee leave, close-shop, time-correction, and advance requests.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["CLOSE_SHOP", "LEAVE", "OUTSIDE_WORK", "TIME_CORRECTION", "SHIFT_CHANGE", "LATE_NOTICE", "EARLY_LEAVE", "ADVANCE_SALARY", "PAYMENT_REQUEST", "OTHER"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "requestedMinutes": { "type": "number" },
+        "requestedAmountBdt": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminReply": { "type": "string", "maxLength": 400 },
+        "reviewedByName": { "type": "string", "maxLength": 100 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requestCode", "shopId", "employeeId", "employeeName", "type", "title", "reason", "status", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "V3AttendanceLog": {
+      "title": "V3AttendanceLog",
+      "description": "Synced attendance check-in/out logs inside a V3 shop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "checkInMs": { "type": "number" },
+        "checkOutMs": { "type": "number" },
+        "source": { "type": "string", "enum": ["MANUAL", "GPS", "ADMIN_OVERRIDE"] },
+        "checkOutSource": { "type": "string", "enum": ["MANUAL", "GPS", "ADMIN_OVERRIDE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "APPROVED", "REJECTED"] },
+        "breakMinutes": { "type": "number" },
+        "lateMinutes": { "type": "number" },
+        "earlyLeaveMinutes": { "type": "number" },
+        "overtimeMinutes": { "type": "number" },
+        "geofenceVerified": { "type": "boolean" },
+        "distanceMeters": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "employeeId", "employeeName", "checkInMs", "source", "status", "breakMinutes", "lateMinutes", "earlyLeaveMinutes", "overtimeMinutes", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "V3WalletTx": {
+      "title": "V3WalletTx",
+      "description": "Owner-controlled salary payouts, bonuses, and fines synced to employee wallets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["SALARY_PAYOUT", "ADVANCE_SALARY", "FINE_CUT", "BONUS", "OVERTIME", "ADJUSTMENT"] },
+        "amountBdt": { "type": "number" },
+        "method": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "BANK", "DEDUCTION"] },
+        "paymentStatus": { "type": "string", "enum": ["COMPLETED", "PARTIAL", "PENDING"] },
+        "reasonCategory": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 400 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "txCode", "shopId", "employeeId", "employeeName", "type", "amountBdt", "method", "paymentStatus", "reasonCategory", "note", "actorId", "actorName", "createdAtMs", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin UID documents."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Shared shop configuration and geofence rules."
+    },
+    "/employees/{userId}": {
+      "schema": { "$ref": "#/entities/EmployeeProfile" },
+      "description": "Operational employee shift & RBAC profile."
+    },
+    "/employees/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/EmployeePrivateContact" },
+      "description": "Isolated PII contact details strictly limited to owner or admin."
+    },
+    "/staffInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-managed invite codes."
+    },
+    "/attendanceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSession" },
+      "description": "Employee and admin attendance sessions."
+    },
+    "/staffRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/StaffRequest" },
+      "description": "Employee leave, outside, and time correction requests."
+    },
+    "/alertsBroadcasts/{alertId}": {
+      "schema": { "$ref": "#/entities/AlertBroadcast" },
+      "description": "Admin announcements, urgent alerts, and employee SOS pings."
+    },
+    "/alertsBroadcasts/{alertId}/acks/{userId}": {
+      "schema": { "$ref": "#/entities/AlertAck" },
+      "description": "Acknowledgement receipts per user for broadcast alerts."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditEntry" },
+      "description": "Immutable admin command audit logs."
+    },
+    "/v3Shops/{shopId}": {
+      "schema": { "$ref": "#/entities/V3Shop" },
+      "description": "V3 cross-device shop config & open/close state."
+    },
+    "/v3Shops/{shopId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/V3ShopMember" },
+      "description": "Authenticated shop members linked via secret shopCode."
+    },
+    "/v3Shops/{shopId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/V3Employee" },
+      "description": "Operational V3 employee records (no PII)."
+    },
+    "/v3Shops/{shopId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/V3Notice" },
+      "description": "V3 real-time cross-device notices, SOS, and geofence alerts."
+    },
+    "/v3Shops/{shopId}/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/V3Request" },
+      "description": "V3 staff requests & owner decisions (with pending withdrawal)."
+    },
+    "/v3Shops/{shopId}/attendance/{logId}": {
+      "schema": { "$ref": "#/entities/V3AttendanceLog" },
+      "description": "V3 synced check-in/out attendance logs."
+    },
+    "/v3Shops/{shopId}/wallet/{txId}": {
+      "schema": { "$ref": "#/entities/V3WalletTx" },
+      "description": "V3 synced owner-managed salary, bonus, and fine transactions."
+    }
+  }
+}

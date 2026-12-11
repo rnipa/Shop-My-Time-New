@@ -1,0 +1,384 @@
+package com.shoptimemaster.app
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class ShopLocationService : Service() {
+
+    companion object {
+        const val PREFS_NAME = "stm_native"
+        const val KEY_DUTY_ACTIVE = "duty_active"
+        const val KEY_SHOP_NAME = "duty_shop_name"
+        const val KEY_EMP_NAME = "duty_emp_name"
+        const val KEY_CHECKIN_MS = "duty_checkin_ms"
+        const val KEY_SHOP_LAT_BITS = "duty_shop_lat_bits"
+        const val KEY_SHOP_LNG_BITS = "duty_shop_lng_bits"
+        const val KEY_RADIUS_M = "duty_radius_m"
+        const val KEY_STATUS_TEXT = "duty_status_text"
+        const val KEY_LAST_DIST_M = "duty_last_dist_m"
+        const val KEY_PENDING_EVENTS = "pending_native_events"
+
+        const val ACTION_START = "com.shoptimemaster.app.ACTION_START_DUTY"
+        const val ACTION_UPDATE_STATUS = "com.shoptimemaster.app.ACTION_UPDATE_STATUS"
+        const val ACTION_STOP = "com.shoptimemaster.app.ACTION_STOP_DUTY"
+
+        const val CHANNEL_STICKY = "stm_duty_sticky"
+        const val CHANNEL_ALERTS = "stm_duty_alerts"
+        private const val STICKY_NOTIF_ID = 3001
+        private const val EXIT_NOTIF_ID = 3002
+
+        fun ensureChannels(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (mgr.getNotificationChannel(CHANNEL_STICKY) == null) {
+                val sticky = NotificationChannel(
+                    CHANNEL_STICKY,
+                    "সক্রিয় ডিউটি ও লোকেশন স্ট্যাটাস",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "অ্যাপ মিনিমাইজ বা বন্ধ থাকলেও উপরের বারে ডিউটির স্ট্যাটাস দেখায়"
+                    setShowBadge(false)
+                }
+                mgr.createNotificationChannel(sticky)
+            }
+            if (mgr.getNotificationChannel(CHANNEL_ALERTS) == null) {
+                val alerts = NotificationChannel(
+                    CHANNEL_ALERTS,
+                    "অটো Check-In/Out ও জরুরি নোটিশ",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "দোকান সীমানা ত্যাগ ও মালিকের জরুরি নোটিশ"
+                    enableVibration(true)
+                }
+                mgr.createNotificationChannel(alerts)
+            }
+        }
+    }
+
+    private lateinit var fusedClient: FusedLocationProviderClient
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var locationStarted = false
+    private var consecutiveOutsideCount = 0
+
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_DUTY_ACTIVE, false)) {
+                updateStickyNotification()
+                mainHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
+
+    private val locationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val loc = result.lastLocation ?: return
+            handleLocationUpdate(loc)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannels(this)
+        fusedClient = LocationServices.getFusedLocationProviderClient(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureChannels(this)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        if (intent?.action == ACTION_STOP) {
+            prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+            stopLocationTracking()
+            mainHandler.removeCallbacks(tickerRunnable)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!prefs.getBoolean(KEY_DUTY_ACTIVE, false) && intent?.action != ACTION_START) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val notification = buildStickyNotification()
+        val hasFine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (hasFine || hasCoarse)) {
+            try {
+                startForeground(
+                    STICKY_NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } catch (_: Exception) {
+                startForeground(STICKY_NOTIF_ID, notification)
+            }
+        } else {
+            startForeground(STICKY_NOTIF_ID, notification)
+        }
+
+        if (intent?.action != ACTION_UPDATE_STATUS) {
+            startLocationTracking()
+        }
+        mainHandler.removeCallbacks(tickerRunnable)
+        mainHandler.postDelayed(tickerRunnable, 60_000L)
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_DUTY_ACTIVE, false)) {
+            val restartIntent = Intent(applicationContext, ShopLocationService::class.java).apply {
+                action = ACTION_START
+            }
+            val piFlags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            val pending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(applicationContext, 3099, restartIntent, piFlags)
+            } else {
+                PendingIntent.getService(applicationContext, 3099, restartIntent, piFlags)
+            }
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2000L, pending)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        stopLocationTracking()
+        mainHandler.removeCallbacks(tickerRunnable)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startLocationTracking() {
+        if (locationStarted) return
+        val hasFine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
+
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 25_000L)
+            .setMinUpdateIntervalMillis(15_000L)
+            .setWaitForAccurateLocation(false)
+            .build()
+
+        try {
+            fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+            locationStarted = true
+        } catch (_: SecurityException) {
+            locationStarted = false
+        }
+    }
+
+    private fun stopLocationTracking() {
+        if (!locationStarted) return
+        try {
+            fusedClient.removeLocationUpdates(locationCallback)
+        } catch (_: Exception) {
+        }
+        locationStarted = false
+    }
+
+    private fun handleLocationUpdate(loc: Location) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DUTY_ACTIVE, false)) return
+
+        val shopLat = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_SHOP_LAT_BITS, 0L))
+        val shopLng = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_SHOP_LNG_BITS, 0L))
+        if (shopLat == 0.0 && shopLng == 0.0) {
+            updateStickyNotification()
+            return
+        }
+
+        if (loc.accuracy > 120f) {
+            updateStickyNotification()
+            return
+        }
+
+        val radiusM = max(5, prefs.getInt(KEY_RADIUS_M, 15))
+        val exitBuffer = min(12, max(4, (radiusM * 0.5f).roundToInt()))
+        val distM = haversineMeters(loc.latitude, loc.longitude, shopLat, shopLng).roundToInt()
+
+        prefs.edit().putInt(KEY_LAST_DIST_M, distM).apply()
+
+        if (distM > radiusM + exitBuffer) {
+            consecutiveOutsideCount++
+            if (consecutiveOutsideCount >= 2) {
+                consecutiveOutsideCount = 0
+                recordPendingExitEvent(loc, distM)
+                showExitAlertNotification(prefs.getString(KEY_SHOP_NAME, "Shop") ?: "Shop", distM)
+                prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+                stopLocationTracking()
+                mainHandler.removeCallbacks(tickerRunnable)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+                stopSelf()
+                return
+            }
+        } else {
+            consecutiveOutsideCount = 0
+        }
+
+        updateStickyNotification()
+    }
+
+    private fun recordPendingExitEvent(loc: Location, distM: Int) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PENDING_EVENTS, "[]") ?: "[]"
+        val arr = try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val ev = JSONObject().apply {
+            put("action", "AUTO_CHECKOUT")
+            put("latitude", loc.latitude)
+            put("longitude", loc.longitude)
+            put("accuracy", loc.accuracy.roundToInt())
+            put("distanceMeters", distM)
+            put("timestampMs", System.currentTimeMillis())
+        }
+        arr.put(ev)
+        prefs.edit().putString(KEY_PENDING_EVENTS, arr.toString()).apply()
+    }
+
+    private fun showExitAlertNotification(shopName: String, distM: Int) {
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            EXIT_NOTIF_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_notif_shop)
+            .setContentTitle("$shopName — দোকান থেকে প্রস্থান (${distM}m)")
+            .setContentText("ব্যাকগ্রাউন্ড GPS দ্বারা স্বয়ংক্রিয় Check-Out রেকর্ড হয়েছে।")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        mgr.notify(EXIT_NOTIF_ID, notif)
+    }
+
+    private fun buildStickyNotification(): Notification {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val shopName = prefs.getString(KEY_SHOP_NAME, "SHOP TIME MASTER") ?: "SHOP TIME MASTER"
+        val empName = prefs.getString(KEY_EMP_NAME, "Staff") ?: "Staff"
+        val checkInMs = prefs.getLong(KEY_CHECKIN_MS, System.currentTimeMillis())
+        val customText = prefs.getString(KEY_STATUS_TEXT, "") ?: ""
+        val lastDist = prefs.getInt(KEY_LAST_DIST_M, -1)
+
+        val elapsedMins = max(0L, (System.currentTimeMillis() - checkInMs) / 60_000L)
+        val hrs = elapsedMins / 60
+        val mins = elapsedMins % 60
+        val elapsedStr = String.format(java.util.Locale.US, "%02d:%02d", hrs, mins)
+        val distSuffix = if (lastDist >= 0) " · দূরত্ব: ${lastDist}m" else ""
+
+        val body = if (customText.isNotBlank()) {
+            "$customText · সময়: $elapsedStr$distSuffix"
+        } else {
+            "$empName · উপস্থিত ($elapsedStr চলছে)$distSuffix · জিওফেন্স সক্রিয়"
+        }
+
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            STICKY_NOTIF_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_STICKY)
+            .setSmallIcon(R.drawable.ic_notif_shop)
+            .setContentTitle("🟢 ডিউটি চলছে — $shopName")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun updateStickyNotification() {
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        mgr.notify(STICKY_NOTIF_ID, buildStickyNotification())
+    }
+
+    private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2) * sin(dLon / 2)
+        return r * 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
+    }
+}

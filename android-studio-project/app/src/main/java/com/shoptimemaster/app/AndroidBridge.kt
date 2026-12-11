@@ -1,0 +1,292 @@
+package com.shoptimemaster.app
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.MediaStore
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+class AndroidBridge(
+    private val activity: MainActivity,
+    private val pendingGoogleTokensProvider: () -> String,
+    private val pendingGoogleTokensConsumer: () -> Unit
+) {
+    private val notifCounter = AtomicInteger(4000)
+
+    @JavascriptInterface
+    fun isNativeApp(): Boolean = true
+
+    @JavascriptInterface
+    fun hasNativeBackgroundService(): Boolean = true
+
+    @JavascriptInterface
+    fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            activity.runOnUiThread {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    1002
+                )
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun hasBackgroundLocationPermission(): Boolean {
+        val hasFine = ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            hasFine && ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            hasFine
+        }
+    }
+
+    @JavascriptInterface
+    fun requestBackgroundLocationPermission() {
+        activity.runOnUiThread {
+            val hasFine = ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasFine) {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ),
+                    1001
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasBackgroundLocationPermission()) {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+                    1003
+                )
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(activity.packageName)
+    }
+
+    @JavascriptInterface
+    fun requestIgnoreBatteryOptimizations() {
+        if (isIgnoringBatteryOptimizations()) return
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${activity.packageName}")
+                }
+                activity.startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun showNotification(
+        title: String,
+        body: String,
+        severity: String?,
+        isUrgent: Boolean
+    ): Boolean {
+        if (!hasNotificationPermission()) return false
+        ShopLocationService.ensureChannels(activity)
+        val mgr = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val openIntent = Intent(activity, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            activity,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val prio = if (isUrgent || severity == "urgent") {
+            NotificationCompat.PRIORITY_HIGH
+        } else {
+            NotificationCompat.PRIORITY_DEFAULT
+        }
+
+        val notif = NotificationCompat.Builder(activity, ShopLocationService.CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_notif_shop)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(prio)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        mgr.notify(notifCounter.incrementAndGet(), notif)
+        return true
+    }
+
+    @JavascriptInterface
+    fun startDutyForegroundService(
+        shopName: String,
+        employeeName: String,
+        checkInMs: Double,
+        shopLat: Double,
+        shopLng: Double,
+        radiusMeters: Int
+    ): Boolean {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean(ShopLocationService.KEY_DUTY_ACTIVE, true)
+            .putString(ShopLocationService.KEY_SHOP_NAME, shopName)
+            .putString(ShopLocationService.KEY_EMP_NAME, employeeName)
+            .putLong(ShopLocationService.KEY_CHECKIN_MS, checkInMs.toLong())
+            .putLong(ShopLocationService.KEY_SHOP_LAT_BITS, java.lang.Double.doubleToRawLongBits(shopLat))
+            .putLong(ShopLocationService.KEY_SHOP_LNG_BITS, java.lang.Double.doubleToRawLongBits(shopLng))
+            .putInt(ShopLocationService.KEY_RADIUS_M, radiusMeters.coerceAtLeast(5))
+            .apply()
+
+        val intent = Intent(activity, ShopLocationService::class.java).apply {
+            action = ShopLocationService.ACTION_START
+        }
+        return try {
+            ContextCompat.startForegroundService(activity, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun updateDutyForegroundStatus(statusText: String) {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(ShopLocationService.KEY_STATUS_TEXT, statusText).apply()
+        if (!prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)) return
+        val intent = Intent(activity, ShopLocationService::class.java).apply {
+            action = ShopLocationService.ACTION_UPDATE_STATUS
+        }
+        try {
+            ContextCompat.startForegroundService(activity, intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    @JavascriptInterface
+    fun stopDutyForegroundService() {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+            .remove(ShopLocationService.KEY_LAST_DIST_M)
+            .apply()
+        val intent = Intent(activity, ShopLocationService::class.java).apply {
+            action = ShopLocationService.ACTION_STOP
+        }
+        try {
+            activity.startService(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    @JavascriptInterface
+    fun consumePendingNativeEventsJson(): String {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(ShopLocationService.KEY_PENDING_EVENTS, "[]") ?: "[]"
+        if (raw != "[]") {
+            prefs.edit().putString(ShopLocationService.KEY_PENDING_EVENTS, "[]").apply()
+        }
+        return raw
+    }
+
+    @JavascriptInterface
+    fun openAuthInBrowser(url: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun consumePendingGoogleTokens(): String {
+        val raw = pendingGoogleTokensProvider()
+        if (raw.isNotEmpty()) {
+            pendingGoogleTokensConsumer()
+        }
+        return raw
+    }
+
+    @JavascriptInterface
+    fun saveDownloadFile(filename: String, mimeType: String, content: String): Boolean {
+        val safeName = filename.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = activity.contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    values
+                ) ?: return false
+                val stream = activity.contentResolver.openOutputStream(uri) ?: return false
+                stream.use { out ->
+                    out.write(bytes)
+                }
+                true
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, safeName)
+                file.writeBytes(bytes)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
