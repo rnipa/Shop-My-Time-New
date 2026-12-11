@@ -584,6 +584,76 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const dailyTargetMins = (currentUser.workingHours || 10) * 60;
   const todayPct = Math.min(100, Math.round(((stats?.todayMinutes ?? 0) / dailyTargetMins) * 100));
 
+  const gpsStatusRef = useRef(gpsStatus);
+  gpsStatusRef.current = gpsStatus;
+  const activeSessionRef = useRef(activeSession);
+  activeSessionRef.current = activeSession;
+
+  const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
+  const latestNonRejectedLog = useMemo(() => {
+    return (
+      attendanceLogs
+        .filter((l) => l.status !== "REJECTED")
+        .sort((a, b) => (b.checkOutMs ?? b.checkInMs) - (a.checkOutMs ?? a.checkInMs))[0] ?? null
+    );
+  }, [attendanceLogs]);
+
+  const latestCompletedTodayManual = useMemo(() => {
+    if (!latestNonRejectedLog || latestNonRejectedLog.status === "ACTIVE" || !latestNonRejectedLog.checkOutMs) {
+      return null;
+    }
+    if (latestNonRejectedLog.checkOutSource !== "MANUAL") return null;
+    return getDhakaDateParts(latestNonRejectedLog.checkOutMs).dateStr === todayDhakaDate
+      ? latestNonRejectedLog
+      : null;
+  }, [latestNonRejectedLog, todayDhakaDate]);
+
+  const latestCompletedTodayNonManual = Boolean(
+    latestNonRejectedLog &&
+      latestNonRejectedLog.status !== "ACTIVE" &&
+      latestNonRejectedLog.checkOutMs &&
+      latestNonRejectedLog.checkOutSource !== "MANUAL" &&
+      getDhakaDateParts(latestNonRejectedLog.checkOutMs).dateStr === todayDhakaDate
+  );
+
+  // Clear stale manual-out flag whenever active session exists, day rolls over, or latest session ended via GPS/Admin
+  useEffect(() => {
+    if (
+      localManualOutDate &&
+      (Boolean(activeSession) || latestCompletedTodayNonManual || localManualOutDate !== todayDhakaDate)
+    ) {
+      try {
+        localStorage.removeItem(manualOutStorageKey);
+      } catch {
+        // ignore
+      }
+      setLocalManualOutDate("");
+    }
+  }, [localManualOutDate, activeSession, latestCompletedTodayNonManual, todayDhakaDate, manualOutStorageKey]);
+
+  const manualCheckoutPaused = Boolean(
+    !activeSession &&
+      !latestCompletedTodayNonManual &&
+      (localManualOutDate === todayDhakaDate ||
+        (latestCompletedTodayManual &&
+          (latestCompletedTodayManual.checkOutMs ?? 0) > manualOutResumedAtMs))
+  );
+
+  const allowAfterManualOutNow = Boolean(
+    !manualCheckoutPaused &&
+      (!latestCompletedTodayManual ||
+        manualOutResumedAtMs > (latestCompletedTodayManual.checkOutMs ?? 0))
+  );
+
+  const standbyWatchEnabled = Boolean(
+    shop.isOpen &&
+      autoWatchEnabled &&
+      shop.autoGeofenceEnabled &&
+      shop.latitude !== null &&
+      shop.longitude !== null &&
+      !manualCheckoutPaused
+  );
+
   const runGpsCheck = useCallback(
     async (triggerServerAction?: "AUTO_CHECKIN" | "AUTO_CHECKOUT") => {
       if (!navigator.geolocation) {
@@ -613,16 +683,23 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
           const effRadius = Math.max(5, shop.geofenceRadius || 15);
           const exitBuf = Math.min(12, Math.max(4, Math.round(effRadius * 0.5)));
-          const autoAction: "AUTO_CHECKIN" | "AUTO_CHECKOUT" | undefined =
-            triggerServerAction ??
-            (autoWatchEnabled &&
-            shop.autoGeofenceEnabled &&
-            acc <= 120 &&
-            dist !== null &&
-            activeSessionRef.current &&
-            dist > effRadius + exitBuf
-              ? "AUTO_CHECKOUT"
-              : undefined);
+
+          let autoAction: "AUTO_CHECKIN" | "AUTO_CHECKOUT" | undefined = triggerServerAction;
+          let isPassiveCheckIn = false;
+
+          if (!autoAction && autoWatchEnabled && shop.autoGeofenceEnabled && dist !== null) {
+            if (activeSessionRef.current && acc <= 120 && dist > effRadius + exitBuf) {
+              autoAction = "AUTO_CHECKOUT";
+            } else if (
+              !activeSessionRef.current &&
+              standbyWatchEnabled &&
+              acc <= 85 &&
+              dist <= effRadius
+            ) {
+              autoAction = "AUTO_CHECKIN";
+              isPassiveCheckIn = true;
+            }
+          }
 
           if (autoAction) {
             try {
@@ -631,7 +708,25 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 latitude: lat,
                 longitude: lng,
                 accuracy: acc,
+                passive: isPassiveCheckIn ? true : undefined,
+                allowAfterManualOut:
+                  autoAction === "AUTO_CHECKIN"
+                    ? triggerServerAction
+                      ? true
+                      : allowAfterManualOutNow
+                    : undefined,
               });
+              if (autoAction === "AUTO_CHECKIN" && triggerServerAction) {
+                const ts = Date.now();
+                try {
+                  localStorage.removeItem(manualOutStorageKey);
+                  localStorage.setItem(manualOutResumeKey, String(ts));
+                } catch {
+                  // ignore
+                }
+                setLocalManualOutDate("");
+                setManualOutResumedAtMs(ts);
+              }
               const msg =
                 autoAction === "AUTO_CHECKIN"
                   ? lang === "bn"
@@ -656,6 +751,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 force: true,
               });
               await onRefresh();
+              void syncToCloudNow().catch(() => undefined);
             } catch (err) {
               if (triggerServerAction) {
                 const msg = err instanceof Error ? err.message : "GPS verification failed";
@@ -677,24 +773,22 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
       );
     },
-    [shop.latitude, shop.longitude, shop.geofenceRadius, shop.autoGeofenceEnabled, autoWatchEnabled, token, lang, onRefresh, onToast]
-  );
-
-  const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
-  const latestCompletedTodayManual = useMemo(() => {
-    const latest = attendanceLogs
-      .filter((l) => l.status !== "REJECTED")
-      .sort((a, b) => (b.checkOutMs ?? b.checkInMs) - (a.checkOutMs ?? a.checkInMs))[0];
-    if (!latest || latest.status === "ACTIVE" || !latest.checkOutMs) return null;
-    if (latest.checkOutSource !== "MANUAL") return null;
-    return getDhakaDateParts(latest.checkOutMs).dateStr === todayDhakaDate ? latest : null;
-  }, [attendanceLogs, todayDhakaDate]);
-
-  const manualCheckoutPaused = Boolean(
-    !activeSession &&
-      (localManualOutDate === todayDhakaDate ||
-        (latestCompletedTodayManual &&
-          (latestCompletedTodayManual.checkOutMs ?? 0) > manualOutResumedAtMs))
+    [
+      shop.latitude,
+      shop.longitude,
+      shop.geofenceRadius,
+      shop.autoGeofenceEnabled,
+      autoWatchEnabled,
+      standbyWatchEnabled,
+      allowAfterManualOutNow,
+      manualOutStorageKey,
+      manualOutResumeKey,
+      token,
+      lang,
+      onRefresh,
+      onToast,
+      syncToCloudNow,
+    ]
   );
 
   // Foreground geofence watcher when enabled & shop configured (5m+ small-shop accurate hysteresis)
@@ -717,18 +811,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         );
         setGpsStatus({ lat, lng, accuracy: acc, distanceMeters: dist, updatedAt: Date.now() });
 
-        if (!activeSession && !manualCheckoutPaused && acc <= 65 && dist <= effRadius) {
+        if (!activeSession && shop.isOpen && !manualCheckoutPaused && acc <= 85 && dist <= effRadius) {
           try {
-            const allowAfterManualOut =
-              !latestCompletedTodayManual ||
-              manualOutResumedAtMs > (latestCompletedTodayManual.checkOutMs ?? 0);
             await employeeAutoAttendanceApi(token, {
               action: "AUTO_CHECKIN",
               latitude: lat,
               longitude: lng,
               accuracy: acc,
               passive: true,
-              allowAfterManualOut,
+              allowAfterManualOut: allowAfterManualOutNow,
             });
             const msg =
               lang === "bn"
@@ -780,9 +871,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     return () => navigator.geolocation.clearWatch(watchId);
   }, [
     autoWatchEnabled,
+    shop.isOpen,
     manualCheckoutPaused,
-    manualOutResumedAtMs,
-    latestCompletedTodayManual?.checkOutMs,
+    allowAfterManualOutNow,
     shop.autoGeofenceEnabled,
     shop.latitude,
     shop.longitude,
@@ -796,15 +887,11 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   ]);
 
   // Native Foreground Service sync + 120s presence heartbeat + minimize/resume protection
-  const gpsStatusRef = useRef(gpsStatus);
-  gpsStatusRef.current = gpsStatus;
-  const activeSessionRef = useRef(activeSession);
-  activeSessionRef.current = activeSession;
-
   const drainNativeEvents = useCallback(async () => {
     const events = consumeNativeBackgroundEvents();
     if (events.length === 0) return;
-    let processedAny = false;
+    let didCheckIn = false;
+    let didCheckOut = false;
     for (const ev of events) {
       try {
         await employeeAutoAttendanceApi(token, {
@@ -812,22 +899,40 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           latitude: ev.latitude,
           longitude: ev.longitude,
           accuracy: ev.accuracy,
+          passive: ev.action === "AUTO_CHECKIN",
+          allowAfterManualOut: ev.action === "AUTO_CHECKIN" ? allowAfterManualOutNow : undefined,
           eventTimestampMs: ev.timestampMs,
         });
-        processedAny = true;
+        if (ev.action === "AUTO_CHECKIN") didCheckIn = true;
+        if (ev.action === "AUTO_CHECKOUT") didCheckOut = true;
       } catch {
-        // ignore if already checked out or out of state
+        // ignore if paused by manual checkout, shop closed, or out of state
       }
     }
-    if (processedAny) {
+    if (didCheckIn || didCheckOut) {
       await onRefresh();
-      onToast(
-        lang === "bn"
-          ? "ব্যাকগ্রাউন্ড GPS প্রস্থান শনাক্ত হয়েছে — অটো Check-Out সম্পন্ন!"
-          : "Background GPS exit synced — Auto Checked Out!"
-      );
+      void syncToCloudNow().catch(() => undefined);
+      if (didCheckIn && didCheckOut) {
+        onToast(
+          lang === "bn"
+            ? "ব্যাকগ্রাউন্ড GPS Check-In ও Check-Out সিঙ্ক হয়েছে!"
+            : "Background GPS Check-In & Check-Out synced!"
+        );
+      } else if (didCheckIn) {
+        onToast(
+          lang === "bn"
+            ? "ব্যাকগ্রাউন্ড GPS প্রবেশ শনাক্ত হয়েছে — অটো Check-In সম্পন্ন!"
+            : "Background GPS arrival synced — Auto Checked In!"
+        );
+      } else {
+        onToast(
+          lang === "bn"
+            ? "ব্যাকগ্রাউন্ড GPS প্রস্থান শনাক্ত হয়েছে — অটো Check-Out সম্পন্ন!"
+            : "Background GPS exit synced — Auto Checked Out!"
+        );
+      }
     }
-  }, [token, onRefresh, onToast, lang]);
+  }, [token, allowAfterManualOutNow, onRefresh, syncToCloudNow, onToast, lang]);
 
   useEffect(() => {
     void drainNativeEvents();
@@ -836,6 +941,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   useEffect(() => {
     syncDutyForegroundService({
       active: Boolean(activeSession && shop.isOpen),
+      standbyWatch: standbyWatchEnabled,
       shopName: shop.name,
       employeeName: currentUser.name,
       checkInMs: activeSession?.checkInMs,
@@ -851,6 +957,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   }, [
     activeSession?.id,
     activeSession?.checkInMs,
+    standbyWatchEnabled,
     shop.isOpen,
     shop.name,
     shop.latitude,
@@ -902,13 +1009,19 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         return;
       }
 
-      // Returned to foreground: drain native background exits, pulse heartbeat, and verify GPS
+      // Returned to foreground: drain native background events, pulse heartbeat, and verify GPS
       void drainNativeEvents();
       if (curSession) {
         void recordEmployeeHeartbeatApi(token).then(() => onRefresh()).catch(() => undefined);
-        if (autoWatchEnabled && shop.autoGeofenceEnabled && shop.latitude !== null && shop.longitude !== null) {
-          void runGpsCheck();
-        }
+      }
+      if (
+        autoWatchEnabled &&
+        shop.autoGeofenceEnabled &&
+        shop.latitude !== null &&
+        shop.longitude !== null &&
+        (curSession || standbyWatchEnabled)
+      ) {
+        void runGpsCheck();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -919,6 +1032,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     shop.latitude,
     shop.longitude,
     autoWatchEnabled,
+    standbyWatchEnabled,
     token,
     lang,
     nf,
@@ -1551,12 +1665,45 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                       : "Outside Shop"}
                 </span>
               )}
+              {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    !shop.isOpen
+                      ? "bg-slate-500/15 text-slate-600 dark:text-slate-400"
+                      : manualCheckoutPaused && !activeSession
+                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                        : activeSession || standbyWatchEnabled
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
+                          : "bg-slate-500/15 text-slate-500"
+                  }`}
+                >
+                  {!shop.isOpen
+                    ? lang === "bn"
+                      ? "দোকান বন্ধ — অটো হাজিরা স্থগিত"
+                      : "Shop Closed — Auto Paused"
+                    : manualCheckoutPaused && !activeSession
+                      ? lang === "bn"
+                        ? "ম্যানুয়াল Check-Out — অটো Check-In বন্ধ"
+                        : "Manual Out — Auto Check-In Paused"
+                      : activeSession
+                        ? lang === "bn"
+                          ? "অটো Check-Out সক্রিয়"
+                          : "Auto Check-Out Active"
+                        : standbyWatchEnabled
+                          ? lang === "bn"
+                            ? "অটো Check-In ও Check-Out সক্রিয়"
+                            : "Auto Check-In & Out Active"
+                          : lang === "bn"
+                            ? "অটো-ওয়াচ বন্ধ"
+                            : "Auto-Watch OFF"}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
               {shop.latitude !== null && shop.longitude !== null
                 ? lang === "bn"
-                  ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। আপনার লোকেশন ও অ্যাকিউরেসি (<=150m) যাচাই করে স্বয়ংক্রিয় Check-In/Out করা হয়।`
-                  : `Shop geofence radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Arrivals inside radius with reliable accuracy (<=150m) verify Check-In/Out.`
+                  ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। আপনার লোকেশন ও অ্যাকিউরেসি (Check-In ≤85m, Check-Out ≤120m) যাচাই করে স্বয়ংক্রিয় হাজিরা চলে; শুধু ম্যানুয়াল Check-Out করলে অটো Check-In বন্ধ থাকে।`
+                  : `Shop geofence radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Auto Check-In (≤85m acc) & Check-Out (≤120m acc) stay active unless you manually Check Out.`
                 : lang === "bn"
                   ? "মালিক এখনো দোকানের GPS লোকেশন সেট করেননি—সেট করলে স্বয়ংক্রিয় হাজিরা কাজ করবে।"
                   : "Owner has not configured Shop GPS coordinates yet."}

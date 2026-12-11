@@ -1655,7 +1655,7 @@ async function startServer() {
           res.status(409).json({ error: "Shop is currently CLOSED." });
           return;
         }
-        if (accuracy > 65) {
+        if (accuracy > 85) {
           res.status(400).json({ error: `Passive GPS accuracy too weak (${Math.round(accuracy)}m).` });
           return;
         }
@@ -1686,13 +1686,19 @@ async function startServer() {
         res.json({ ok: true, alreadyActive: true, isCheckedIn: true, distanceMeters });
         return;
       }
-      const m = evaluateAttendanceMetrics(user, shop, now, null);
+      const rawEvtInMs =
+        typeof body.eventTimestampMs === "number" && Number.isFinite(body.eventTimestampMs)
+          ? Math.min(now, Math.round(body.eventTimestampMs))
+          : now;
+      const inMs =
+        getDhakaDateStr(rawEvtInMs) === getDhakaDateStr(now) ? rawEvtInMs : now;
+      const m = evaluateAttendanceMetrics(user, shop, inMs, null);
       db.attendanceLogs.push({
         id: makeId("att"),
         shopId,
         employeeId: user.id,
         employeeName: user.name,
-        checkInMs: now,
+        checkInMs: inMs,
         checkOutMs: null,
         source: "GPS",
         status: "ACTIVE",
@@ -1707,7 +1713,7 @@ async function startServer() {
         updatedAt: now,
       });
       user.isCheckedIn = true;
-      user.lastCheckInMs = now;
+      user.lastCheckInMs = inMs;
       user.updatedAt = now;
       db.notices.push({
         id: makeId("ntc"),

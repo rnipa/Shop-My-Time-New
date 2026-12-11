@@ -15,7 +15,9 @@ class BootAndDutyReceiver : BroadcastReceiver() {
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             val prefs = context.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)) {
+            val isDuty = prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+            val isWatch = prefs.getBoolean(ShopLocationService.KEY_WATCH_CHECKIN, false)
+            if (!isDuty && !isWatch) {
                 return
             }
             val hasLoc = ContextCompat.checkSelfPermission(
@@ -28,7 +30,7 @@ class BootAndDutyReceiver : BroadcastReceiver() {
             if (!hasLoc) return
 
             val svcIntent = Intent(context, ShopLocationService::class.java).apply {
-                this.action = ShopLocationService.ACTION_START
+                this.action = if (isDuty) ShopLocationService.ACTION_START else ShopLocationService.ACTION_START_STANDBY
             }
             try {
                 ContextCompat.startForegroundService(context, svcIntent)

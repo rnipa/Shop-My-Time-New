@@ -2418,7 +2418,7 @@ export const localShopEngine = {
         if (!shop.isOpen) {
           throw new Error("Shop is currently CLOSED.");
         }
-        if (accuracy > 65) {
+        if (accuracy > 85) {
           throw new Error(`Passive GPS accuracy too weak (${Math.round(accuracy)}m) to avoid network drift.`);
         }
         const todayStr = getDhakaDateStr(now);
@@ -2442,13 +2442,19 @@ export const localShopEngine = {
       if (activeLog) {
         return { ok: true, alreadyActive: true, isCheckedIn: true, distanceMeters };
       }
-      const m = evaluateAttendanceMetrics(user, shop, now, null);
+      const rawEvtInMs =
+        typeof input.eventTimestampMs === "number" && Number.isFinite(input.eventTimestampMs)
+          ? Math.min(now, Math.round(input.eventTimestampMs))
+          : now;
+      const inMs =
+        getDhakaDateStr(rawEvtInMs) === getDhakaDateStr(now) ? rawEvtInMs : now;
+      const m = evaluateAttendanceMetrics(user, shop, inMs, null);
       db.attendanceLogs.push({
         id: makeId("att"),
         shopId,
         employeeId: user.id,
         employeeName: user.name,
-        checkInMs: now,
+        checkInMs: inMs,
         checkOutMs: null,
         source: "GPS",
         status: "ACTIVE",
@@ -2463,7 +2469,7 @@ export const localShopEngine = {
         updatedAt: now,
       });
       user.isCheckedIn = true;
-      user.lastCheckInMs = now;
+      user.lastCheckInMs = inMs;
       user.updatedAt = now;
       db.notices.push({
         id: makeId("ntc"),

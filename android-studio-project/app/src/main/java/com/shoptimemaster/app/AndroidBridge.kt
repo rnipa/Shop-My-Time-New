@@ -197,10 +197,58 @@ class AndroidBridge(
     }
 
     @JavascriptInterface
+    fun setAutoReentryWatch(enabled: Boolean) {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(ShopLocationService.KEY_WATCH_CHECKIN, enabled).apply()
+        val isDuty = prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+        if (!isDuty && !enabled) {
+            val stopIntent = Intent(activity, ShopLocationService::class.java).apply {
+                action = ShopLocationService.ACTION_STOP
+            }
+            try {
+                activity.startService(stopIntent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun startGeofenceStandbyService(
+        shopName: String,
+        employeeName: String,
+        shopLat: Double,
+        shopLng: Double,
+        radiusMeters: Int
+    ): Boolean {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+            .putBoolean(ShopLocationService.KEY_WATCH_CHECKIN, true)
+            .putString(ShopLocationService.KEY_SHOP_NAME, shopName)
+            .putString(ShopLocationService.KEY_EMP_NAME, employeeName)
+            .putLong(ShopLocationService.KEY_SHOP_LAT_BITS, java.lang.Double.doubleToRawLongBits(shopLat))
+            .putLong(ShopLocationService.KEY_SHOP_LNG_BITS, java.lang.Double.doubleToRawLongBits(shopLng))
+            .putInt(ShopLocationService.KEY_RADIUS_M, radiusMeters.coerceAtLeast(5))
+            .apply()
+
+        val intent = Intent(activity, ShopLocationService::class.java).apply {
+            action = ShopLocationService.ACTION_START_STANDBY
+        }
+        return try {
+            ContextCompat.startForegroundService(activity, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
     fun updateDutyForegroundStatus(statusText: String) {
         val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(ShopLocationService.KEY_STATUS_TEXT, statusText).apply()
-        if (!prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)) return
+        val isDuty = prefs.getBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+        val isWatch = prefs.getBoolean(ShopLocationService.KEY_WATCH_CHECKIN, false)
+        if (!isDuty && !isWatch) return
         val intent = Intent(activity, ShopLocationService::class.java).apply {
             action = ShopLocationService.ACTION_UPDATE_STATUS
         }
@@ -215,6 +263,7 @@ class AndroidBridge(
         val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putBoolean(ShopLocationService.KEY_DUTY_ACTIVE, false)
+            .putBoolean(ShopLocationService.KEY_WATCH_CHECKIN, false)
             .remove(ShopLocationService.KEY_LAST_DIST_M)
             .apply()
         val intent = Intent(activity, ShopLocationService::class.java).apply {

@@ -378,6 +378,14 @@ interface NativeAndroidBridge {
     shopLng: number,
     radiusMeters: number
   ) => boolean;
+  setAutoReentryWatch?: (enabled: boolean) => void;
+  startGeofenceStandbyService?: (
+    shopName: string,
+    employeeName: string,
+    shopLat: number,
+    shopLng: number,
+    radiusMeters: number
+  ) => boolean;
   updateDutyForegroundStatus?: (statusText: string) => void;
   stopDutyForegroundService?: () => void;
   consumePendingNativeEventsJson?: () => string;
@@ -444,6 +452,7 @@ export function requestNativeBackgroundSetup(): void {
 
 export function syncDutyForegroundService(params: {
   active: boolean;
+  standbyWatch?: boolean;
   shopName: string;
   employeeName: string;
   checkInMs?: number;
@@ -455,18 +464,29 @@ export function syncDutyForegroundService(params: {
   const bridge = getAndroidBridge();
   if (!bridge) return;
   try {
+    const lat = typeof params.shopLat === "number" ? params.shopLat : 0;
+    const lng = typeof params.shopLng === "number" ? params.shopLng : 0;
+    const radius = Math.max(5, Math.round(params.radiusMeters || 15));
+
     if (!params.active) {
-      bridge.stopDutyForegroundService?.();
+      if (params.standbyWatch && lat !== 0 && lng !== 0 && typeof bridge.startGeofenceStandbyService === "function") {
+        bridge.startGeofenceStandbyService(params.shopName, params.employeeName, lat, lng, radius);
+      } else {
+        bridge.stopDutyForegroundService?.();
+      }
       return;
     }
+
+    bridge.setAutoReentryWatch?.(Boolean(params.standbyWatch));
+
     if (typeof bridge.startDutyForegroundService === "function") {
       bridge.startDutyForegroundService(
         params.shopName,
         params.employeeName,
         params.checkInMs || Date.now(),
-        typeof params.shopLat === "number" ? params.shopLat : 0,
-        typeof params.shopLng === "number" ? params.shopLng : 0,
-        Math.max(5, Math.round(params.radiusMeters || 15))
+        lat,
+        lng,
+        radius
       );
       if (params.statusText && typeof bridge.updateDutyForegroundStatus === "function") {
         bridge.updateDutyForegroundStatus(params.statusText);

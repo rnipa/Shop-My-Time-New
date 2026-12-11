@@ -40,6 +40,7 @@ class ShopLocationService : Service() {
     companion object {
         const val PREFS_NAME = "stm_native"
         const val KEY_DUTY_ACTIVE = "duty_active"
+        const val KEY_WATCH_CHECKIN = "duty_watch_checkin"
         const val KEY_SHOP_NAME = "duty_shop_name"
         const val KEY_EMP_NAME = "duty_emp_name"
         const val KEY_CHECKIN_MS = "duty_checkin_ms"
@@ -51,13 +52,14 @@ class ShopLocationService : Service() {
         const val KEY_PENDING_EVENTS = "pending_native_events"
 
         const val ACTION_START = "com.shoptimemaster.app.ACTION_START_DUTY"
+        const val ACTION_START_STANDBY = "com.shoptimemaster.app.ACTION_START_STANDBY"
         const val ACTION_UPDATE_STATUS = "com.shoptimemaster.app.ACTION_UPDATE_STATUS"
         const val ACTION_STOP = "com.shoptimemaster.app.ACTION_STOP_DUTY"
 
         const val CHANNEL_STICKY = "stm_duty_sticky"
         const val CHANNEL_ALERTS = "stm_duty_alerts"
         private const val STICKY_NOTIF_ID = 3001
-        private const val EXIT_NOTIF_ID = 3002
+        private const val ALERT_NOTIF_ID = 3002
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -68,7 +70,7 @@ class ShopLocationService : Service() {
                     "সক্রিয় ডিউটি ও লোকেশন স্ট্যাটাস",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "অ্যাপ মিনিমাইজ বা বন্ধ থাকলেও উপরের বারে ডিউটির স্ট্যাটাস দেখায়"
+                    description = "অ্যাপ মিনিমাইজ বা বন্ধ থাকলেও উপরের বারে ডিউটি ও জিওফেন্স স্ট্যাটাস দেখায়"
                     setShowBadge(false)
                 }
                 mgr.createNotificationChannel(sticky)
@@ -79,7 +81,7 @@ class ShopLocationService : Service() {
                     "অটো Check-In/Out ও জরুরি নোটিশ",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "দোকান সীমানা ত্যাগ ও মালিকের জরুরি নোটিশ"
+                    description = "দোকানে প্রবেশ, প্রস্থান ও মালিকের জরুরি নোটিশ"
                     enableVibration(true)
                 }
                 mgr.createNotificationChannel(alerts)
@@ -91,11 +93,14 @@ class ShopLocationService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var locationStarted = false
     private var consecutiveOutsideCount = 0
+    private var consecutiveInsideCount = 0
 
     private val tickerRunnable = object : Runnable {
         override fun run() {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_DUTY_ACTIVE, false)) {
+            val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
+            val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
+            if (isDuty || isWatch) {
                 updateStickyNotification()
                 mainHandler.postDelayed(this, 60_000L)
             }
@@ -120,24 +125,22 @@ class ShopLocationService : Service() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         if (intent?.action == ACTION_STOP) {
-            prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+            prefs.edit()
+                .putBoolean(KEY_DUTY_ACTIVE, false)
+                .putBoolean(KEY_WATCH_CHECKIN, false)
+                .apply()
+            consecutiveOutsideCount = 0
+            consecutiveInsideCount = 0
             stopLocationTracking()
             mainHandler.removeCallbacks(tickerRunnable)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
-            stopSelf()
+            stopServiceForegroundAndSelf()
             return START_NOT_STICKY
         }
 
-        if (!prefs.getBoolean(KEY_DUTY_ACTIVE, false) && intent?.action != ACTION_START) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            }
-            stopSelf()
+        val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
+        val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
+        if (!isDuty && !isWatch && intent?.action != ACTION_START && intent?.action != ACTION_START_STANDBY) {
+            stopServiceForegroundAndSelf()
             return START_NOT_STICKY
         }
 
@@ -175,9 +178,11 @@ class ShopLocationService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_DUTY_ACTIVE, false)) {
+        val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
+        val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
+        if (isDuty || isWatch) {
             val restartIntent = Intent(applicationContext, ShopLocationService::class.java).apply {
-                action = ACTION_START
+                action = if (isDuty) ACTION_START else ACTION_START_STANDBY
             }
             val piFlags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
             val pending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -198,6 +203,16 @@ class ShopLocationService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun stopServiceForegroundAndSelf() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
+    }
 
     private fun startLocationTracking() {
         if (locationStarted) return
@@ -235,52 +250,87 @@ class ShopLocationService : Service() {
 
     private fun handleLocationUpdate(loc: Location) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_DUTY_ACTIVE, false)) return
+        val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
+        val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
+        if (!isDuty && !isWatch) return
 
-        val shopLat = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_SHOP_LAT_BITS, 0L))
-        val shopLng = java.lang.Double.longBitsToDouble(prefs.getLong(KEY_SHOP_LNG_BITS, 0L))
+        val shopLat = Double.fromBits(prefs.getLong(KEY_SHOP_LAT_BITS, 0L))
+        val shopLng = Double.fromBits(prefs.getLong(KEY_SHOP_LNG_BITS, 0L))
         if (shopLat == 0.0 && shopLng == 0.0) {
             updateStickyNotification()
             return
         }
 
-        if (loc.accuracy > 120f) {
-            updateStickyNotification()
-            return
-        }
-
+        val shopName = prefs.getString(KEY_SHOP_NAME, "Shop") ?: "Shop"
         val radiusM = max(5, prefs.getInt(KEY_RADIUS_M, 15))
         val exitBuffer = min(12, max(4, (radiusM * 0.5f).roundToInt()))
         val distM = haversineMeters(loc.latitude, loc.longitude, shopLat, shopLng).roundToInt()
 
         prefs.edit().putInt(KEY_LAST_DIST_M, distM).apply()
 
-        if (distM > radiusM + exitBuffer) {
-            consecutiveOutsideCount++
-            if (consecutiveOutsideCount >= 2) {
-                consecutiveOutsideCount = 0
-                recordPendingExitEvent(loc, distM)
-                showExitAlertNotification(prefs.getString(KEY_SHOP_NAME, "Shop") ?: "Shop", distM)
-                prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
-                stopLocationTracking()
-                mainHandler.removeCallbacks(tickerRunnable)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                }
-                stopSelf()
+        if (isDuty) {
+            consecutiveInsideCount = 0
+            if (loc.accuracy > 120f) {
+                updateStickyNotification()
                 return
             }
+
+            if (distM > radiusM + exitBuffer) {
+                consecutiveOutsideCount++
+                if (consecutiveOutsideCount >= 2) {
+                    consecutiveOutsideCount = 0
+                    recordPendingEvent("AUTO_CHECKOUT", loc, distM)
+                    showGeofenceAlertNotification(
+                        title = "$shopName — দোকান থেকে প্রস্থান (${distM}m)",
+                        body = "ব্যাকগ্রাউন্ড GPS দ্বারা স্বয়ংক্রিয় Check-Out রেকর্ড হয়েছে।"
+                    )
+                    if (isWatch) {
+                        prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+                    } else {
+                        prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+                        stopLocationTracking()
+                        mainHandler.removeCallbacks(tickerRunnable)
+                        stopServiceForegroundAndSelf()
+                        return
+                    }
+                }
+            } else {
+                consecutiveOutsideCount = 0
+            }
+            updateStickyNotification()
+            return
+        }
+
+        // Standby arrival watch mode (only active when NOT manually checked out & shop is open)
+        consecutiveOutsideCount = 0
+        if (loc.accuracy <= 85f && distM <= radiusM) {
+            consecutiveInsideCount++
+            if (loc.accuracy <= 35f || consecutiveInsideCount >= 2) {
+                consecutiveInsideCount = 0
+                val nowMs = System.currentTimeMillis()
+                recordPendingEvent("AUTO_CHECKIN", loc, distM, nowMs)
+                showGeofenceAlertNotification(
+                    title = "$shopName — দোকানে প্রবেশ (${distM}m)",
+                    body = "ব্যাকগ্রাউন্ড GPS দ্বারা স্বয়ংক্রিয় Check-In শুরু হয়েছে।"
+                )
+                prefs.edit()
+                    .putBoolean(KEY_DUTY_ACTIVE, true)
+                    .putLong(KEY_CHECKIN_MS, nowMs)
+                    .apply()
+            }
         } else {
-            consecutiveOutsideCount = 0
+            consecutiveInsideCount = 0
         }
 
         updateStickyNotification()
     }
 
-    private fun recordPendingExitEvent(loc: Location, distM: Int) {
+    private fun recordPendingEvent(
+        action: String,
+        loc: Location,
+        distM: Int,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_PENDING_EVENTS, "[]") ?: "[]"
         val arr = try {
@@ -289,59 +339,68 @@ class ShopLocationService : Service() {
             JSONArray()
         }
         val ev = JSONObject().apply {
-            put("action", "AUTO_CHECKOUT")
+            put("action", action)
             put("latitude", loc.latitude)
             put("longitude", loc.longitude)
             put("accuracy", loc.accuracy.roundToInt())
             put("distanceMeters", distM)
-            put("timestampMs", System.currentTimeMillis())
+            put("timestampMs", timestampMs)
         }
         arr.put(ev)
         prefs.edit().putString(KEY_PENDING_EVENTS, arr.toString()).apply()
     }
 
-    private fun showExitAlertNotification(shopName: String, distM: Int) {
+    private fun showGeofenceAlertNotification(title: String, body: String) {
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
             this,
-            EXIT_NOTIF_ID,
+            ALERT_NOTIF_ID,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notif_shop)
-            .setContentTitle("$shopName — দোকান থেকে প্রস্থান (${distM}m)")
-            .setContentText("ব্যাকগ্রাউন্ড GPS দ্বারা স্বয়ংক্রিয় Check-Out রেকর্ড হয়েছে।")
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
 
-        mgr.notify(EXIT_NOTIF_ID, notif)
+        mgr.notify(ALERT_NOTIF_ID, notif)
     }
 
     private fun buildStickyNotification(): Notification {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
         val shopName = prefs.getString(KEY_SHOP_NAME, "SHOP TIME MASTER") ?: "SHOP TIME MASTER"
         val empName = prefs.getString(KEY_EMP_NAME, "Staff") ?: "Staff"
         val checkInMs = prefs.getLong(KEY_CHECKIN_MS, System.currentTimeMillis())
         val customText = prefs.getString(KEY_STATUS_TEXT, "") ?: ""
         val lastDist = prefs.getInt(KEY_LAST_DIST_M, -1)
-
-        val elapsedMins = max(0L, (System.currentTimeMillis() - checkInMs) / 60_000L)
-        val hrs = elapsedMins / 60
-        val mins = elapsedMins % 60
-        val elapsedStr = String.format(java.util.Locale.US, "%02d:%02d", hrs, mins)
         val distSuffix = if (lastDist >= 0) " · দূরত্ব: ${lastDist}m" else ""
 
-        val body = if (customText.isNotBlank()) {
-            "$customText · সময়: $elapsedStr$distSuffix"
+        val title: String
+        val body: String
+
+        if (isDuty) {
+            val elapsedMins = max(0L, (System.currentTimeMillis() - checkInMs) / 60_000L)
+            val hrs = elapsedMins / 60
+            val mins = elapsedMins % 60
+            val elapsedStr = String.format(java.util.Locale.US, "%02d:%02d", hrs, mins)
+            title = "🟢 ডিউটি চলছে — $shopName"
+            body = if (customText.isNotBlank()) {
+                "$customText · সময়: $elapsedStr$distSuffix"
+            } else {
+                "$empName · উপস্থিত ($elapsedStr চলছে)$distSuffix · জিওফেন্স সক্রিয়"
+            }
         } else {
-            "$empName · উপস্থিত ($elapsedStr চলছে)$distSuffix · জিওফেন্স সক্রিয়"
+            title = "📍 জিওফেন্স সক্রিয় — $shopName"
+            body = "$empName · দোকানে এলে স্বয়ংক্রিয় Check-In হবে$distSuffix"
         }
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -356,7 +415,7 @@ class ShopLocationService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_STICKY)
             .setSmallIcon(R.drawable.ic_notif_shop)
-            .setContentTitle("🟢 ডিউটি চলছে — $shopName")
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setOngoing(true)
