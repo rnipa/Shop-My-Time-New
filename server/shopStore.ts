@@ -153,6 +153,8 @@ export interface StoredAttendanceLog {
   outsideReason?: string;
   notes?: string;
   adminNote?: string;
+  lastVerifiedGpsMs?: number;
+  integrityFlags?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -659,6 +661,156 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function appendServerIntegrityFlag(notes: string | undefined, flag: string): string {
+  const token = `[FLAG:${flag}]`;
+  const clean = (notes || "").trim();
+  if (clean.includes(token)) return clean;
+  return (clean ? `${clean} ${token}` : token).slice(0, 480);
+}
+
+function computeServerShiftEndGraceMs(
+  checkInMs: number,
+  shiftStart: string,
+  shiftEnd: string
+): number {
+  const startMin = parseHhmmToMinutes(shiftStart);
+  const endMin = parseHhmmToMinutes(shiftEnd);
+  const isOvernight = endMin <= startMin;
+  const durationMins = Math.max(
+    60,
+    isOvernight ? 24 * 60 - startMin + endMin : endMin - startMin
+  );
+  const inParts = getDhakaTimeParts(checkInMs);
+  let deltaToEndMins = endMin - inParts.minuteOfDay;
+  if (isOvernight && inParts.minuteOfDay >= startMin) {
+    deltaToEndMins += 24 * 60;
+  } else if (deltaToEndMins < -120) {
+    deltaToEndMins = durationMins;
+  }
+  const clampedMins = Math.min(durationMins + 180, Math.max(30, deltaToEndMins));
+  return checkInMs + (clampedMins + 30) * 60 * 1000;
+}
+
+export function runServerAutoShiftProtection(
+  db: ShopDatabase,
+  shop: StoredShop,
+  nowMs: number
+): boolean {
+  let changed = false;
+  const autoClosedNames: string[] = [];
+
+  for (const log of db.attendanceLogs) {
+    if (log.shopId !== shop.id || log.status !== "ACTIVE") continue;
+    const u = db.users.find((usr) => usr.shopId === shop.id && usr.id === log.employeeId);
+
+    if (!shop.isOpen) {
+      const closeBoundary =
+        shop.lastClosedAt && shop.lastClosedAt >= log.checkInMs ? shop.lastClosedAt : nowMs;
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, closeBoundary));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.notes = `${log.notes ? `${log.notes} · ` : ""}Auto Check-Out (দোকান বন্ধ অবস্থায় ছিল)`;
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(log.employeeName);
+      continue;
+    }
+
+    const shiftEndGraceMs = computeServerShiftEndGraceMs(
+      log.checkInMs,
+      u?.shiftStart || shop.preferredStart,
+      u?.shiftEnd || shop.preferredEnd
+    );
+    if (nowMs > shiftEndGraceMs) {
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, shiftEndGraceMs));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.notes = `${log.notes ? `${log.notes} · ` : ""}অটো শিফট ক্লোজ (শিফট সময় শেষ)`;
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(log.employeeName);
+      continue;
+    }
+
+    const hasShopGps = shop.latitude !== null && shop.longitude !== null;
+    const isEmployeeInitiated = log.source !== "ADMIN_OVERRIDE" || Boolean(log.lastVerifiedGpsMs);
+    const lastVerified = log.lastVerifiedGpsMs || log.updatedAt || log.checkInMs;
+    const staleThresholdMs = hasShopGps ? 20 * 60 * 1000 : 45 * 60 * 1000;
+    if (isEmployeeInitiated && nowMs - lastVerified > staleThresholdMs) {
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, lastVerified));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.integrityFlags = Array.from(new Set([...(log.integrityFlags || []), "SIGNAL_LOST"]));
+      log.notes = appendServerIntegrityFlag(
+        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ২০+ মিনিট বিচ্ছিন্ন ছিল)`,
+        "SIGNAL_LOST"
+      );
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(`${log.employeeName} (সিগন্যাল বিচ্ছিন্ন)`);
+      recordAudit(
+        db,
+        {
+          action: "ANTI_CHEAT_SIGNAL_LOST_CLOSE",
+          actorId: shop.ownerId,
+          actorName: "Anti-Cheat Guard",
+          actorRole: "ADMIN",
+          targetName: log.employeeName,
+          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 20+ min without GPS/app heartbeat.`,
+        },
+        shop.id
+      );
+    }
+  }
+
+  if (autoClosedNames.length > 0) {
+    db.notices.push({
+      id: makeId("ntc"),
+      shopId: shop.id,
+      targetEmployeeId: "ADMINS",
+      senderId: shop.ownerId,
+      senderName: shop.name,
+      senderRole: "ADMIN",
+      category: "URGENT",
+      title: `অটো শিফট সুরক্ষা (${autoClosedNames.length} জন)`,
+      body: `শিফটের সময় শেষ, দোকান বন্ধ, বা GPS/অ্যাপ বিচ্ছিন্ন থাকায় স্বয়ংক্রিয়ভাবে Check-Out করা হয়েছে: ${autoClosedNames.join(", ")}`,
+      createdAt: nowMs,
+    });
+  }
+
+  return changed;
 }
 
 export function computeEmployeeStats(

@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
+import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
 import { t } from "../i18n/translations";
 import {
   AppPreferences,
@@ -238,8 +239,8 @@ export const DashboardView: React.FC<{
 
       {/* Main Focal Card + Primary Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-6 animate-stm-fade-up">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                 {dict.todayPresence}
@@ -248,7 +249,7 @@ export const DashboardView: React.FC<{
                 {formatDurationCompact(presenceMin, lang, nf)}
               </div>
             </div>
-            <div className="text-right">
+            <div className="flex flex-col items-end gap-1">
               <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                 {activeOutside
                   ? lang === "bn"
@@ -256,17 +257,16 @@ export const DashboardView: React.FC<{
                     : "Outside Elapsed"
                   : dict.liveElapsed}
               </p>
-              <div
-                className={`text-2xl sm:text-3xl font-bold font-mono-tabular mt-1 ${
-                  activeSession
-                    ? "text-emerald-500"
-                    : activeOutside
-                      ? "text-amber-500"
-                      : "text-zinc-400 dark:text-zinc-600"
-                }`}
-              >
-                {formatElapsedTimer(liveElapsedMs, nf)}
-              </div>
+              <AnimatedWorkTimer
+                elapsedMs={liveElapsedMs}
+                isActive={Boolean(activeSession)}
+                isOutside={Boolean(activeOutside)}
+                alwaysShowClock={true}
+                progressPct={completionPct}
+                nf={nf}
+                lang={lang}
+                size="md"
+              />
             </div>
           </div>
 
@@ -283,9 +283,13 @@ export const DashboardView: React.FC<{
             </div>
             <div className="h-2.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
               <div
-                className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                className="relative h-full bg-gradient-to-r from-emerald-600 to-[#34D399] rounded-full transition-all duration-500 overflow-hidden"
                 style={{ width: `${completionPct}%` }}
-              />
+              >
+                {(activeSession || completionPct > 0) && (
+                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-stm-shimmer" />
+                )}
+              </div>
             </div>
             <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
               <span>
@@ -359,7 +363,7 @@ export const DashboardView: React.FC<{
         </div>
 
         {/* Today Quick Statistics */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 flex flex-col justify-between space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 flex flex-col justify-between space-y-4 animate-stm-fade-up-d1">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
             {lang === "bn" ? "আজকের দ্রুত পরিসংখ্যান" : "Today's Quick Stats"}
           </h2>
@@ -416,8 +420,8 @@ export const DashboardView: React.FC<{
       )}
 
       {/* Secondary KPI Grid — Working Hours & Money Rate */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-stm-fade-up-d2">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/35">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>{dict.estimatedEarningsToday}</span>
             <Wallet className="w-4 h-4 text-emerald-500" />

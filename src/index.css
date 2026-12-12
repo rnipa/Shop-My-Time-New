@@ -34,6 +34,253 @@
   }
 }
 
+@keyframes stmFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stmModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stmBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stmLogoReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes stmDevZoomIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+    filter: blur(4px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.02);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes stmSubtleZoomSlow {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes stmLineExpand {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes stmOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes stmOrbitSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes stmColonBeat {
+  0%,
+  45%,
+  100% {
+    opacity: 1;
+  }
+  50%,
+  95% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes stmShimmerSlide {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes stmDigitSlide {
+  0% {
+    opacity: 0.55;
+    transform: translateY(-3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stmFloatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes stmProgressSweep {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-stm-fade-up {
+  animation: stmFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stm-fade-up-d1 {
+  animation: stmFadeUp 300ms cubic-bezier(0.16, 1, 0.3, 1) 50ms both;
+}
+
+.animate-stm-fade-up-d2 {
+  animation: stmFadeUp 320ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+}
+
+.animate-stm-fade-up-d3 {
+  animation: stmFadeUp 340ms cubic-bezier(0.16, 1, 0.3, 1) 150ms both;
+}
+
+.animate-stm-modal {
+  animation: stmModalPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stm-backdrop {
+  animation: stmBackdropFade 180ms ease-out both;
+}
+
+.animate-stm-logo {
+  animation: stmLogoReveal 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stm-dev-zoom {
+  animation: stmDevZoomIn 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stm-subzoom {
+  animation: stmSubtleZoomSlow 620ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+
+.animate-stm-line {
+  animation: stmLineExpand 700ms cubic-bezier(0.16, 1, 0.3, 1) 220ms both;
+  transform-origin: center;
+}
+
+.animate-stm-orbit {
+  animation: stmOrbitSpin 8s linear infinite;
+}
+
+.animate-stm-orbit-reverse {
+  animation: stmOrbitSpinReverse 12s linear infinite;
+}
+
+.animate-stm-colon {
+  animation: stmColonBeat 1s ease-in-out infinite;
+}
+
+.animate-stm-shimmer {
+  animation: stmShimmerSlide 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-stm-digit {
+  animation: stmDigitSlide 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stm-float {
+  animation: stmFloatGentle 3.5s ease-in-out infinite;
+}
+
+.animate-stm-boot-bar {
+  animation: stmProgressSweep 1050ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-stm-fade-up,
+  .animate-stm-fade-up-d1,
+  .animate-stm-fade-up-d2,
+  .animate-stm-fade-up-d3,
+  .animate-stm-modal,
+  .animate-stm-backdrop,
+  .animate-stm-logo,
+  .animate-stm-dev-zoom,
+  .animate-stm-subzoom,
+  .animate-stm-line,
+  .animate-stm-orbit,
+  .animate-stm-orbit-reverse,
+  .animate-stm-colon,
+  .animate-stm-shimmer,
+  .animate-stm-digit,
+  .animate-stm-float,
+  .animate-stm-boot-bar {
+    animation: none !important;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;

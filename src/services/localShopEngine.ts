@@ -23,6 +23,11 @@ import {
   WalletTxType,
   WorkspaceSnapshot,
 } from "../types/team";
+import {
+  appendIntegrityFlagToNotes,
+  extractIntegrityFlagsFromNotes,
+  IntegrityFlag,
+} from "../utils/antiCheat";
 
 const STORAGE_KEY = "stm_v3_local_db_v1";
 
@@ -625,6 +630,51 @@ function runAutoShiftProtection(
       log.updatedAt = nowMs;
       changed = true;
       autoClosedNames.push(log.employeeName);
+      continue;
+    }
+
+    // 3. Stale / Killed-App / Turned-Off GPS Auto-Close (20m without verified GPS heartbeat)
+    const hasShopGps = shop.latitude !== null && shop.longitude !== null;
+    const isEmployeeInitiated = log.source !== "ADMIN_OVERRIDE" || Boolean(log.lastVerifiedGpsMs);
+    const lastVerified = log.lastVerifiedGpsMs || log.updatedAt || log.checkInMs;
+    const staleThresholdMs = hasShopGps ? 20 * 60 * 1000 : 45 * 60 * 1000;
+    if (isEmployeeInitiated && nowMs - lastVerified > staleThresholdMs) {
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, lastVerified));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.integrityFlags = extractIntegrityFlagsFromNotes(
+        log.notes,
+        [...(log.integrityFlags || []), "SIGNAL_LOST"]
+      );
+      log.notes = appendIntegrityFlagToNotes(
+        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ২০+ মিনিট বিচ্ছিন্ন ছিল)`,
+        "SIGNAL_LOST"
+      );
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(`${log.employeeName} (সিগন্যাল বিচ্ছিন্ন)`);
+      recordAudit(
+        db,
+        {
+          action: "ANTI_CHEAT_SIGNAL_LOST_CLOSE",
+          actorId: shop.ownerId,
+          actorName: "Anti-Cheat Guard",
+          actorRole: "ADMIN",
+          targetName: log.employeeName,
+          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 20+ min without GPS/app heartbeat.`,
+        },
+        shop.id
+      );
     }
   }
 
@@ -636,9 +686,9 @@ function runAutoShiftProtection(
       senderId: shop.ownerId,
       senderName: shop.name,
       senderRole: "ADMIN",
-      category: "SHIFT",
+      category: "URGENT",
       title: `অটো শিফট সুরক্ষা (${autoClosedNames.length} জন)`,
-      body: `শিফটের সময় শেষ বা দোকান বন্ধ থাকায় স্বয়ংক্রিয়ভাবে Check-Out করা হয়েছে: ${autoClosedNames.join(", ")}`,
+      body: `শিফটের সময় শেষ, দোকান বন্ধ, বা GPS/অ্যাপ বিচ্ছিন্ন থাকায় স্বয়ংক্রিয়ভাবে Check-Out করা হয়েছে: ${autoClosedNames.join(", ")}`,
       createdAt: nowMs,
     });
   }
@@ -2364,7 +2414,16 @@ export const localShopEngine = {
     return { ok: true };
   },
 
-  employeeClockToggle(token: string): { ok: boolean; isCheckedIn: boolean } {
+  employeeClockToggle(
+    token: string,
+    gpsInput?: {
+      latitude?: number;
+      longitude?: number;
+      accuracy?: number;
+      isMocked?: boolean;
+      clientTimestampMs?: number;
+    }
+  ): { ok: boolean; isCheckedIn: boolean } {
     const { uid, shopId } = verifyLocalToken(token);
     const db = loadLocalDb();
     const shop = db.shops.find((s) => s.id === shopId);
@@ -2381,6 +2440,34 @@ export const localShopEngine = {
     const activeLog = db.attendanceLogs.find(
       (l) => l.shopId === shopId && l.employeeId === user.id && l.status === "ACTIVE"
     );
+
+    if (gpsInput?.isMocked) {
+      db.notices.push({
+        id: makeId("ntc"),
+        shopId,
+        targetEmployeeId: "ADMINS",
+        senderId: user.id,
+        senderName: user.name,
+        senderRole: user.role,
+        category: "URGENT",
+        title: `🚨 ফেক GPS সতর্কতা: ${user.name}`,
+        body: `${user.name} ম্যানুয়াল Check-In করার সময় ফেক/মক GPS ব্যবহার করার চেষ্টা করেছে।`,
+        createdAt: now,
+      });
+      recordAudit(
+        db,
+        {
+          action: "ANTI_CHEAT_MOCK_GPS_BLOCKED",
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          detail: "Blocked manual clock toggle due to mock GPS provider",
+        },
+        shopId
+      );
+      saveLocalDb(db);
+      throw new Error("ফেক / মক GPS শনাক্ত হয়েছে! আসল GPS ছাড়া হাজিরা দেওয়া যাবে না।");
+    }
 
     if (activeLog) {
       const outMs = Math.max(now, activeLog.checkInMs + 1000);
@@ -2408,6 +2495,63 @@ export const localShopEngine = {
         createdAt: now,
       });
     } else {
+      let verifiedDist: number | undefined;
+      let geofenceVerified = false;
+      const hasShopGps = shop.latitude !== null && shop.longitude !== null;
+      if (user.role === "EMPLOYEE" && hasShopGps && shop.latitude !== null && shop.longitude !== null) {
+        const lat = Number(gpsInput?.latitude);
+        const lng = Number(gpsInput?.longitude);
+        const acc = Number(gpsInput?.accuracy ?? 999);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || acc <= 0 || acc > 150) {
+          throw new Error(
+            "দোকানের GPS লোকেশন চালু ও স্থির না থাকলে Check-In করা যাবে না। লোকেশন চালু করে পুনরায় চেষ্টা করুন।"
+          );
+        }
+        verifiedDist = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
+        const allowedDist = Math.max(15, (shop.geofenceRadius || 15) + 5);
+        if (verifiedDist > allowedDist) {
+          recordAudit(
+            db,
+            {
+              action: "REMOTE_CHECKIN_BLOCKED",
+              actorId: user.id,
+              actorName: user.name,
+              actorRole: user.role,
+              detail: `Blocked remote manual check-in (${verifiedDist}m > ${allowedDist}m)`,
+            },
+            shopId
+          );
+          saveLocalDb(db);
+          throw new Error(
+            `দোকানের সীমানার বাইরে থেকে Check-In করা যাবে না! আপনি দোকান থেকে ${verifiedDist} মিটার দূরে আছেন (অনুমোদিত ${allowedDist} মি.)।`
+          );
+        }
+        geofenceVerified = true;
+      }
+
+      let notes: string | undefined;
+      let flags: IntegrityFlag[] | undefined;
+      if (
+        typeof gpsInput?.clientTimestampMs === "number" &&
+        Number.isFinite(gpsInput.clientTimestampMs) &&
+        Math.abs(now - gpsInput.clientTimestampMs) > 180_000
+      ) {
+        flags = ["TIME_TAMPER"];
+        notes = appendIntegrityFlagToNotes("Clock tamper detected at check-in", "TIME_TAMPER");
+        db.notices.push({
+          id: makeId("ntc"),
+          shopId,
+          targetEmployeeId: "ADMINS",
+          senderId: user.id,
+          senderName: user.name,
+          senderRole: user.role,
+          category: "URGENT",
+          title: `🚨 ঘড়ি পরিবর্তনের সতর্কতা: ${user.name}`,
+          body: `${user.name}-এর ফোনের ঘড়ির সাথে আসল সময়ের অমিল পাওয়া গেছে।`,
+          createdAt: now,
+        });
+      }
+
       const m = evaluateAttendanceMetrics(user, shop, now, null);
       db.attendanceLogs.push({
         id: makeId("att"),
@@ -2422,6 +2566,11 @@ export const localShopEngine = {
         lateMinutes: m.lateMinutes,
         earlyLeaveMinutes: 0,
         overtimeMinutes: 0,
+        geofenceVerified,
+        distanceMeters: verifiedDist,
+        lastVerifiedGpsMs: geofenceVerified ? now : undefined,
+        integrityFlags: flags,
+        notes,
         createdAt: now,
         updatedAt: now,
       });
@@ -2437,7 +2586,9 @@ export const localShopEngine = {
         senderRole: user.role,
         category: m.lateMinutes > 0 ? "URGENT" : "SHIFT",
         title: m.lateMinutes > 0 ? `Late Arrival (${m.lateMinutes}m): ${user.name}` : `Checked In: ${user.name}`,
-        body: `${user.name} clocked in for ${user.shiftName}.`,
+        body: `${user.name} clocked in for ${user.shiftName}${
+          typeof verifiedDist === "number" ? ` (${verifiedDist}m from shop)` : ""
+        }.`,
         createdAt: now,
       });
     }
@@ -2456,19 +2607,30 @@ export const localShopEngine = {
       eventTimestampMs?: number;
       passive?: boolean;
       allowAfterManualOut?: boolean;
+      reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT";
     }
   ): { ok: boolean; isCheckedIn: boolean; distanceMeters: number; alreadyActive?: boolean } {
     const { uid, shopId } = verifyLocalToken(token);
     const action = input.action === "AUTO_CHECKOUT" ? "AUTO_CHECKOUT" : "AUTO_CHECKIN";
-    const lat = Number(input.latitude);
-    const lng = Number(input.longitude);
+    const reason = input.reason || "GEOFENCE_EXIT";
+    const isAntiCheatExit =
+      action === "AUTO_CHECKOUT" &&
+      (reason === "GPS_DISABLED" ||
+        reason === "MOCK_GPS" ||
+        reason === "TIME_TAMPER" ||
+        reason === "GPS_TELEPORT");
+
+    const lat = Number(input.latitude ?? 0);
+    const lng = Number(input.longitude ?? 0);
     const accuracy = Number(input.accuracy ?? 50);
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      throw new Error("Valid GPS coordinates are required.");
-    }
-    if (accuracy > 150) {
-      throw new Error("GPS accuracy is too weak (>150m). Skipping auto-attendance to avoid false logs.");
+    if (!isAntiCheatExit) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        throw new Error("Valid GPS coordinates are required.");
+      }
+      if (accuracy > 150) {
+        throw new Error("GPS accuracy is too weak (>150m). Skipping auto-attendance to avoid false logs.");
+      }
     }
 
     const db = loadLocalDb();
@@ -2477,11 +2639,19 @@ export const localShopEngine = {
     if (!shop || !user) {
       throw new Error("Shop or account not found.");
     }
-    if (!shop.autoGeofenceEnabled || shop.latitude === null || shop.longitude === null) {
+    if (!isAntiCheatExit && (!shop.autoGeofenceEnabled || shop.latitude === null || shop.longitude === null)) {
       throw new Error("Shop GPS geofence is not configured by the Owner.");
     }
 
-    const distanceMeters = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
+    const hasCoords =
+      shop.latitude !== null &&
+      shop.longitude !== null &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      (lat !== 0 || lng !== 0);
+    const distanceMeters = hasCoords && shop.latitude !== null && shop.longitude !== null
+      ? Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude))
+      : 0;
     const radius = Math.max(5, shop.geofenceRadius || 15);
     const now = Date.now();
     const activeLog = db.attendanceLogs.find(
@@ -2515,6 +2685,9 @@ export const localShopEngine = {
         throw new Error(`Outside shop geofence (${distanceMeters}m away, permitted ${radius}m).`);
       }
       if (activeLog) {
+        activeLog.lastVerifiedGpsMs = now;
+        activeLog.updatedAt = now;
+        saveLocalDb(db);
         return { ok: true, alreadyActive: true, isCheckedIn: true, distanceMeters };
       }
       const rawEvtInMs =
@@ -2539,6 +2712,7 @@ export const localShopEngine = {
         overtimeMinutes: 0,
         geofenceVerified: true,
         distanceMeters,
+        lastVerifiedGpsMs: now,
         notes: `Auto GPS check-in (${distanceMeters}m from shop)`,
         createdAt: now,
         updatedAt: now,
@@ -2579,49 +2753,96 @@ export const localShopEngine = {
     if (!activeLog) {
       return { ok: true, isCheckedIn: false, distanceMeters };
     }
-    if (distanceMeters <= radius) {
+    if (!isAntiCheatExit && distanceMeters <= radius) {
       throw new Error("Still inside shop perimeter.");
     }
     const rawEvtMs =
       typeof input.eventTimestampMs === "number" && Number.isFinite(input.eventTimestampMs)
         ? Math.min(now, Math.max(activeLog.checkInMs + 1000, Math.round(input.eventTimestampMs)))
-        : now;
+        : activeLog.lastVerifiedGpsMs
+          ? Math.min(now, Math.max(activeLog.checkInMs + 1000, activeLog.lastVerifiedGpsMs))
+          : now;
     const outMs = Math.max(rawEvtMs, activeLog.checkInMs + 1000);
     const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
     activeLog.checkOutMs = outMs;
-    activeLog.checkOutSource = "GPS";
+    activeLog.checkOutSource = isAntiCheatExit && reason !== "GPS_DISABLED" ? "ADMIN_OVERRIDE" : "GPS";
     activeLog.status = "COMPLETED";
     activeLog.breakMinutes = m.breakMinutes;
     activeLog.lateMinutes = m.lateMinutes;
     activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
     activeLog.overtimeMinutes = m.overtimeMinutes;
-    activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}Auto GPS exit (${distanceMeters}m)`;
+
+    if (isAntiCheatExit) {
+      const flag = reason as IntegrityFlag;
+      activeLog.integrityFlags = extractIntegrityFlagsFromNotes(
+        activeLog.notes,
+        [...(activeLog.integrityFlags || []), flag]
+      );
+      const reasonText =
+        reason === "GPS_DISABLED"
+          ? "লোকেশন (GPS) বন্ধ করায় অটো চেক-আউট"
+          : reason === "MOCK_GPS"
+            ? "ফেক/মক GPS শনাক্ত হওয়ায় অটো চেক-আউট"
+            : reason === "GPS_TELEPORT"
+              ? "অস্বাভাবিক GPS টেলিপোর্টে অটো চেক-আউট"
+              : "ফোনের ঘড়ি পরিবর্তনের কারণে অটো চেক-আউট";
+      activeLog.notes = appendIntegrityFlagToNotes(
+        `${activeLog.notes ? `${activeLog.notes} · ` : ""}${reasonText}`,
+        flag
+      );
+      db.notices.push({
+        id: makeId("ntc"),
+        shopId,
+        targetEmployeeId: "ADMINS",
+        senderId: user.id,
+        senderName: user.name,
+        senderRole: user.role,
+        category: "URGENT",
+        title: `🚨 অ্যান্টি-চিট অটো চেক-আউট: ${user.name}`,
+        body: `${user.name}-এর ডিভাইসে "${reasonText}" ঘটায় শেষ যাচাইকৃত সময়ে শিফট স্বয়ংক্রিয়ভাবে বন্ধ করা হয়েছে।`,
+        createdAt: now,
+      });
+      recordAudit(
+        db,
+        {
+          action: `ANTI_CHEAT_${reason}`,
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          detail: `${user.name} auto-checked out due to ${reason} (capped at ${new Date(outMs).toISOString()})`,
+        },
+        shopId
+      );
+    } else {
+      activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}Auto GPS exit (${distanceMeters}m)`;
+      db.notices.push({
+        id: makeId("ntc"),
+        shopId,
+        targetEmployeeId: "ADMINS",
+        senderId: user.id,
+        senderName: user.name,
+        senderRole: user.role,
+        category: "SHIFT",
+        title: `GPS Left Shop: ${user.name}`,
+        body: `${user.name} moved outside shop perimeter (${distanceMeters}m) and auto-checked out.`,
+        createdAt: now,
+      });
+      recordAudit(
+        db,
+        {
+          action: "GEOFENCE_CHECKOUT",
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          detail: `Verified GPS check-out at ${distanceMeters}m`,
+        },
+        shopId
+      );
+    }
+
     activeLog.updatedAt = now;
     user.isCheckedIn = false;
     user.updatedAt = now;
-    db.notices.push({
-      id: makeId("ntc"),
-      shopId,
-      targetEmployeeId: "ADMINS",
-      senderId: user.id,
-      senderName: user.name,
-      senderRole: user.role,
-      category: "SHIFT",
-      title: `GPS Left Shop: ${user.name}`,
-      body: `${user.name} moved outside shop perimeter (${distanceMeters}m) and auto-checked out.`,
-      createdAt: now,
-    });
-    recordAudit(
-      db,
-      {
-        action: "GEOFENCE_CHECKOUT",
-        actorId: user.id,
-        actorName: user.name,
-        actorRole: user.role,
-        detail: `Verified GPS check-out at ${distanceMeters}m`,
-      },
-      shopId
-    );
     saveLocalDb(db);
     return { ok: true, isCheckedIn: false, distanceMeters };
   },
@@ -2828,23 +3049,105 @@ export const localShopEngine = {
 
   recordEmployeeHeartbeat(
     token: string,
-    input?: { distanceMeters?: number }
-  ): { ok: boolean; updatedAt: number } {
+    input?: {
+      distanceMeters?: number;
+      latitude?: number;
+      longitude?: number;
+      accuracy?: number;
+      isMocked?: boolean;
+      clientTimestampMs?: number;
+    }
+  ): { ok: boolean; updatedAt: number; autoCheckedOut?: boolean; cheatAction?: string } {
     const { uid, shopId } = verifyLocalToken(token);
     const db = loadLocalDb();
+    const shop = db.shops.find((s) => s.id === shopId);
+    const user = db.users.find((u) => u.id === uid && u.shopId === shopId);
     const activeLog = db.attendanceLogs.find(
       (l) => l.shopId === shopId && l.employeeId === uid && l.status === "ACTIVE"
     );
-    if (!activeLog) {
+    if (!activeLog || !shop || !user) {
       return { ok: false, updatedAt: 0 };
     }
     const now = Date.now();
-    activeLog.updatedAt = now;
-    if (typeof input?.distanceMeters === "number" && Number.isFinite(input.distanceMeters)) {
-      activeLog.distanceMeters = Math.max(0, Math.round(input.distanceMeters));
+
+    if (input?.isMocked) {
+      activeLog.integrityFlags = extractIntegrityFlagsFromNotes(
+        activeLog.notes,
+        [...(activeLog.integrityFlags || []), "MOCK_GPS"]
+      );
+      activeLog.notes = appendIntegrityFlagToNotes(activeLog.notes, "MOCK_GPS");
+      activeLog.updatedAt = now;
+      db.notices.push({
+        id: makeId("ntc"),
+        shopId,
+        targetEmployeeId: "ADMINS",
+        senderId: user.id,
+        senderName: user.name,
+        senderRole: user.role,
+        category: "URGENT",
+        title: `🚨 ফেক GPS শনাক্ত: ${user.name}`,
+        body: `হার্টবিটে ${user.name}-এর ডিভাইসে মক GPS ধরা পড়েছে।`,
+        createdAt: now,
+      });
+      saveLocalDb(db);
+      return { ok: false, updatedAt: now, cheatAction: "MOCK_GPS" };
     }
+
+    if (
+      typeof input?.clientTimestampMs === "number" &&
+      Number.isFinite(input.clientTimestampMs) &&
+      Math.abs(now - input.clientTimestampMs) > 180_000
+    ) {
+      activeLog.integrityFlags = extractIntegrityFlagsFromNotes(
+        activeLog.notes,
+        [...(activeLog.integrityFlags || []), "TIME_TAMPER"]
+      );
+      activeLog.notes = appendIntegrityFlagToNotes(activeLog.notes, "TIME_TAMPER");
+    }
+
+    const lat = Number(input?.latitude);
+    const lng = Number(input?.longitude);
+    const acc = Number(input?.accuracy ?? 999);
+    const hasVerifiedCoords =
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      (lat !== 0 || lng !== 0) &&
+      acc > 0 &&
+      acc <= 150;
+
+    if (hasVerifiedCoords) {
+      activeLog.lastVerifiedGpsMs = now;
+      activeLog.updatedAt = now;
+      if (shop.latitude !== null && shop.longitude !== null) {
+        const dist = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
+        activeLog.distanceMeters = dist;
+        const radius = Math.max(5, shop.geofenceRadius || 15);
+        if (shop.autoGeofenceEnabled && acc <= 120 && dist > radius + 8) {
+          const outMs = Math.max(now, activeLog.checkInMs + 1000);
+          const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
+          activeLog.checkOutMs = outMs;
+          activeLog.checkOutSource = "GPS";
+          activeLog.status = "COMPLETED";
+          activeLog.breakMinutes = m.breakMinutes;
+          activeLog.lateMinutes = m.lateMinutes;
+          activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
+          activeLog.overtimeMinutes = m.overtimeMinutes;
+          activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}Auto GPS exit via heartbeat (${dist}m)`;
+          user.isCheckedIn = false;
+          user.updatedAt = now;
+          saveLocalDb(db);
+          return { ok: true, updatedAt: now, autoCheckedOut: true };
+        }
+      } else if (typeof input?.distanceMeters === "number" && Number.isFinite(input.distanceMeters)) {
+        activeLog.distanceMeters = Math.max(0, Math.round(input.distanceMeters));
+      }
+      saveLocalDb(db);
+      return { ok: true, updatedAt: now };
+    }
+
+    // Without verified GPS coordinates, do NOT advance lastVerifiedGpsMs!
     saveLocalDb(db);
-    return { ok: true, updatedAt: now };
+    return { ok: false, updatedAt: activeLog.lastVerifiedGpsMs || activeLog.updatedAt };
   },
 
   closeStaleAttendanceAdmin(

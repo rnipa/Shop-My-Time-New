@@ -36,19 +36,29 @@ function checkIsEmbeddedIframe(): boolean {
   }
 }
 
+import { isNativeNetworkAvailable } from "../utils/antiCheat";
+
 export function useOnlineStatus(): boolean {
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== "undefined" ? navigator.onLine : true
-  );
+  const computeOnline = () => {
+    const browserOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
+    const nativeOnline = isNativeNetworkAvailable();
+    if (nativeOnline === false) return false;
+    return browserOnline;
+  };
+
+  const [isOnline, setIsOnline] = useState(computeOnline);
 
   useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
+    const syncStatus = () => setIsOnline(computeOnline());
+    window.addEventListener("online", syncStatus);
+    window.addEventListener("offline", syncStatus);
+    document.addEventListener("visibilitychange", syncStatus);
+    const interval = window.setInterval(syncStatus, 4000);
     return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", syncStatus);
+      window.removeEventListener("offline", syncStatus);
+      document.removeEventListener("visibilitychange", syncStatus);
+      window.clearInterval(interval);
     };
   }, []);
 

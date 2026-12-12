@@ -487,11 +487,23 @@ export async function importShopSyncApi(
   });
 }
 
-export async function employeeClockToggleApi(token: string): Promise<{ isCheckedIn: boolean }> {
+export async function employeeClockToggleApi(
+  token: string,
+  gpsInput?: {
+    latitude?: number;
+    longitude?: number;
+    accuracy?: number;
+    isMocked?: boolean;
+    clientTimestampMs?: number;
+  }
+): Promise<{ isCheckedIn: boolean }> {
   return apiFetch("/api/v2/employee/clock", {
     method: "POST",
     token,
-    localFallback: isLocalEngineToken(token) ? () => localShopEngine.employeeClockToggle(token) : undefined,
+    body: gpsInput || {},
+    localFallback: isLocalEngineToken(token)
+      ? () => localShopEngine.employeeClockToggle(token, gpsInput)
+      : undefined,
   });
 }
 
@@ -505,6 +517,7 @@ export async function employeeAutoAttendanceApi(
     eventTimestampMs?: number;
     passive?: boolean;
     allowAfterManualOut?: boolean;
+    reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT";
   }
 ): Promise<{ ok: boolean; isCheckedIn: boolean; distanceMeters: number; alreadyActive?: boolean }> {
   return apiFetch("/api/v2/employee/auto-attendance", {
@@ -519,8 +532,15 @@ export async function employeeAutoAttendanceApi(
 
 export async function recordEmployeeHeartbeatApi(
   token: string,
-  input?: { distanceMeters?: number }
-): Promise<{ ok: boolean; updatedAt: number }> {
+  input?: {
+    distanceMeters?: number;
+    latitude?: number;
+    longitude?: number;
+    accuracy?: number;
+    isMocked?: boolean;
+    clientTimestampMs?: number;
+  }
+): Promise<{ ok: boolean; updatedAt: number; autoCheckedOut?: boolean; cheatAction?: string }> {
   return apiFetch("/api/v2/employee/heartbeat", {
     method: "POST",
     token,

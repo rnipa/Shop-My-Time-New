@@ -369,6 +369,11 @@ interface NativeAndroidBridge {
   requestBackgroundLocationPermission?: () => void;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
+  isLocationEnabled?: () => boolean;
+  isNetworkAvailable?: () => boolean;
+  isLastLocationMocked?: () => boolean;
+  openLocationSettings?: () => void;
+  openAppSettings?: () => void;
   showNotification?: (title: string, body: string, severity: string, isUrgent: boolean) => boolean;
   startDutyForegroundService?: (
     shopName: string,
@@ -393,6 +398,7 @@ interface NativeAndroidBridge {
 
 export interface NativeBackgroundGpsEvent {
   action: "AUTO_CHECKIN" | "AUTO_CHECKOUT";
+  reason?: string;
   latitude: number;
   longitude: number;
   accuracy: number;

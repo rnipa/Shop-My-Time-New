@@ -72,6 +72,14 @@ import {
   NotificationCenterModal,
   useAlertCenterState,
 } from "./NotificationCenterModal";
+import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
+import {
+  checkClockIntegrity,
+  isNativeLocationEnabled,
+  isNativeLocationMocked,
+  validateGpsSample,
+  verifyServerClockSkew,
+} from "../utils/antiCheat";
 
 type EmpTab = "ATTENDANCE" | "WALLET" | "REQUESTS";
 
@@ -151,6 +159,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     Boolean(shop.autoGeofenceEnabled && shop.latitude !== null && shop.longitude !== null)
   );
   const [nativeBgStatus, setNativeBgStatus] = useState(() => getNativeBackgroundStatus());
+  const [gpsLostAlert, setGpsLostAlert] = useState<{
+    kind: "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT";
+    message: string;
+    remainingSec: number;
+  } | null>(null);
+  const lastValidGpsAtRef = useRef<number>(Date.now());
+  const gpsDisabledSinceRef = useRef<number | null>(null);
+  const antiCheatCheckoutLockRef = useRef<boolean>(false);
   const manualOutStorageKey = `stm_manual_out_pause_${shop.id}_${currentUser.id}`;
   const manualOutResumeKey = `stm_manual_out_resumed_${shop.id}_${currentUser.id}`;
   const [manualOutResumedAtMs, setManualOutResumedAtMs] = useState<number>(() => {
@@ -555,7 +571,29 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     [attendanceLogs]
   );
 
+  // Sync baseline verified GPS timestamp whenever active session starts/updates
+  useEffect(() => {
+    if (activeSession) {
+      const baseline =
+        activeSession.lastVerifiedGpsMs || activeSession.updatedAt || activeSession.checkInMs;
+      if (baseline > lastValidGpsAtRef.current || lastValidGpsAtRef.current < activeSession.checkInMs) {
+        lastValidGpsAtRef.current = Math.max(activeSession.checkInMs, baseline);
+      }
+      antiCheatCheckoutLockRef.current = false;
+    } else {
+      gpsDisabledSinceRef.current = null;
+      setGpsLostAlert(null);
+      antiCheatCheckoutLockRef.current = false;
+    }
+  }, [activeSession?.id, activeSession?.checkInMs, activeSession?.lastVerifiedGpsMs]);
+
   const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
+
+  // Anti-cheat: Immediately freeze live elapsed clock if GPS is turned off or tampered during active shift
+  const effectiveNowMs =
+    activeSession && gpsLostAlert
+      ? Math.max(activeSession.checkInMs, Math.min(nowMs, lastValidGpsAtRef.current))
+      : nowMs;
 
   const todayCheckInLog = useMemo(() => {
     return (
@@ -563,7 +601,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     );
   }, [attendanceLogs, todayDhakaDate]);
 
-  const liveExtraMs = activeSession ? Math.max(0, nowMs - activeSession.checkInMs) : 0;
+  const liveExtraMs = activeSession ? Math.max(0, effectiveNowMs - activeSession.checkInMs) : 0;
 
   const todayStats = useMemo(() => {
     let totalMs = 0;
@@ -575,7 +613,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       if (getDhakaDateParts(l.checkInMs).dateStr !== todayDhakaDate) continue;
       sessionCount += 1;
       lateMinutes += l.lateMinutes || 0;
-      const endMs = l.checkOutMs ?? (l.status === "ACTIVE" ? nowMs : l.checkInMs);
+      const endMs = l.checkOutMs ?? (l.status === "ACTIVE" ? effectiveNowMs : l.checkInMs);
       const rawMs = Math.max(0, endMs - l.checkInMs);
       const breakMs = l.checkOutMs ? (l.breakMinutes || 0) * 60_000 : 0;
       const netMs = Math.max(0, rawMs - breakMs);
@@ -592,7 +630,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       sessionCount,
       lateMinutes,
     };
-  }, [attendanceLogs, todayDhakaDate, nowMs]);
+  }, [attendanceLogs, todayDhakaDate, effectiveNowMs]);
 
   const motivationalPool = useMemo(() => {
     const base = lang === "bn" ? MOTIVATIONAL_QUOTES_BN : MOTIVATIONAL_QUOTES_EN;
@@ -684,6 +722,44 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       !manualCheckoutPaused
   );
 
+  const triggerAntiCheatAutoCheckout = useCallback(
+    async (
+      reason: "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT",
+      alertMsg: string
+    ) => {
+      if (!activeSessionRef.current || antiCheatCheckoutLockRef.current) return;
+      antiCheatCheckoutLockRef.current = true;
+      const freezeMs = Math.max(activeSessionRef.current.checkInMs + 1000, lastValidGpsAtRef.current);
+      try {
+        await employeeAutoAttendanceApi(token, {
+          action: "AUTO_CHECKOUT",
+          reason,
+          latitude: 0,
+          longitude: 0,
+          accuracy: 0,
+          eventTimestampMs: freezeMs,
+        });
+        onToast(alertMsg);
+        void triggerSystemNotification({
+          title:
+            lang === "bn"
+              ? `⚠️ অ্যান্টি-চিট অটো চেক-আউট — ${shop.name}`
+              : `⚠️ Anti-Cheat Auto Check-Out — ${shop.name}`,
+          body: alertMsg,
+          type: "GPS_DEPARTURE",
+          severity: "urgent",
+          requireInteraction: true,
+          force: true,
+        });
+        await onRefresh();
+        void syncToCloudNow().catch(() => undefined);
+      } catch {
+        antiCheatCheckoutLockRef.current = false;
+      }
+    },
+    [token, lang, shop.name, onRefresh, onToast, syncToCloudNow]
+  );
+
   const runGpsCheck = useCallback(
     async (triggerServerAction?: "AUTO_CHECKIN" | "AUTO_CHECKOUT") => {
       if (!navigator.geolocation) {
@@ -698,6 +774,38 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           const acc = Math.round(pos.coords.accuracy);
+          const sampleCheck = validateGpsSample(
+            lat,
+            lng,
+            acc,
+            pos.timestamp || Date.now(),
+            pos.coords.speed
+          );
+          if (!sampleCheck.valid) {
+            if (sampleCheck.reason === "MOCK_GPS") {
+              setBusy(false);
+              setGpsError(sampleCheck.message || "Mock GPS detected");
+              if (activeSessionRef.current) {
+                void triggerAntiCheatAutoCheckout(
+                  "MOCK_GPS",
+                  lang === "bn"
+                    ? "ফেক/মক GPS শনাক্ত হওয়ায় আপনার শিফট অটো চেক-আউট করা হয়েছে এবং মালিককে জানানো হয়েছে।"
+                    : "Fake/Mock GPS detected — shift auto checked out and Owner notified."
+                );
+              }
+              return;
+            }
+            if (sampleCheck.reason === "GPS_TELEPORT") {
+              setBusy(false);
+              setGpsError(sampleCheck.message || "GPS teleport blocked");
+              return;
+            }
+          }
+
+          gpsDisabledSinceRef.current = null;
+          setGpsLostAlert(null);
+          lastValidGpsAtRef.current = Date.now();
+
           const dist =
             shop.latitude !== null && shop.longitude !== null
               ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
@@ -821,9 +929,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     ]
   );
 
-  // Foreground geofence watcher when enabled & shop configured (5m+ small-shop accurate hysteresis)
+  // Foreground geofence + Anti-Cheat continuous watcher (active during standby OR active shift)
   useEffect(() => {
-    if (!autoWatchEnabled || !shop.autoGeofenceEnabled || shop.latitude === null || shop.longitude === null) {
+    const shouldWatch =
+      Boolean(activeSession) ||
+      (autoWatchEnabled && shop.autoGeofenceEnabled && shop.latitude !== null && shop.longitude !== null);
+    if (!shouldWatch) {
       return;
     }
     if (!navigator.geolocation) return;
@@ -836,10 +947,55 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         const acc = Math.round(pos.coords.accuracy);
-        const dist = Math.round(
-          haversineDistanceMeters(lat, lng, shop.latitude as number, shop.longitude as number)
+        const sampleCheck = validateGpsSample(
+          lat,
+          lng,
+          acc,
+          pos.timestamp || Date.now(),
+          pos.coords.speed
         );
+
+        if (!sampleCheck.valid) {
+          if (sampleCheck.reason === "MOCK_GPS") {
+            setGpsError(sampleCheck.message || "Mock GPS detected");
+            if (activeSessionRef.current) {
+              setGpsLostAlert({
+                kind: "MOCK_GPS",
+                message:
+                  lang === "bn"
+                    ? "ফেক/মক GPS শনাক্ত! শিফট বন্ধ হচ্ছে।"
+                    : "Fake/Mock GPS detected! Closing shift.",
+                remainingSec: 0,
+              });
+              void triggerAntiCheatAutoCheckout(
+                "MOCK_GPS",
+                lang === "bn"
+                  ? "ফেক/মক GPS ব্যবহার করায় আপনার শিফট অটো চেক-আউট হয়েছে ও মালিককে জানানো হয়েছে।"
+                  : "Mock GPS detected — shift auto checked out and Owner alerted."
+              );
+            }
+            return;
+          }
+          if (sampleCheck.reason === "GPS_TELEPORT") {
+            setGpsError(sampleCheck.message || "GPS teleport ignored");
+            return;
+          }
+        }
+
+        gpsDisabledSinceRef.current = null;
+        setGpsLostAlert(null);
+        setGpsError("");
+        lastValidGpsAtRef.current = Date.now();
+
+        const dist =
+          shop.latitude !== null && shop.longitude !== null
+            ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
+            : null;
         setGpsStatus({ lat, lng, accuracy: acc, distanceMeters: dist, updatedAt: Date.now() });
+
+        if (!autoWatchEnabled || !shop.autoGeofenceEnabled || dist === null) {
+          return;
+        }
 
         if (!activeSession && shop.isOpen && !manualCheckoutPaused && acc <= 85 && dist <= effRadius) {
           try {
@@ -895,7 +1051,18 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           }
         }
       },
-      () => {},
+      (geoErr) => {
+        if (activeSessionRef.current && (geoErr.code === 1 || geoErr.code === 2)) {
+          if (!gpsDisabledSinceRef.current) {
+            gpsDisabledSinceRef.current = Date.now();
+          }
+          setGpsError(
+            lang === "bn"
+              ? "ডিউটি চলাকালীন লোকেশন/GPS বন্ধ বা ব্লক করা হয়েছে!"
+              : "Location/GPS was disabled or revoked during active duty!"
+          );
+        }
+      },
       { enableHighAccuracy: true, maximumAge: 10000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
@@ -914,9 +1081,108 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     onRefresh,
     onToast,
     syncToCloudNow,
+    triggerAntiCheatAutoCheckout,
   ]);
 
-  // Native Foreground Service sync + 120s presence heartbeat + minimize/resume protection
+  // Continuous Anti-Cheat Guard Loop (Every 3s while on active shift):
+  // 1) Hardware GPS disabled / permission revoked -> freeze timer + 45s grace -> auto check-out at lastValidGpsAt
+  // 2) Mock GPS app -> immediate auto check-out
+  // 3) Device backward clock tamper -> immediate auto check-out
+  useEffect(() => {
+    if (!activeSession) return;
+    let lastServerCheck = 0;
+
+    const runGuard = async () => {
+      const cur = activeSessionRef.current;
+      if (!cur) return;
+
+      if (isNativeLocationMocked()) {
+        setGpsLostAlert({
+          kind: "MOCK_GPS",
+          message:
+            lang === "bn"
+              ? "ফেক/মক GPS শনাক্ত হয়েছে! শিফট বন্ধ হচ্ছে ও মালিককে জানানো হচ্ছে।"
+              : "Fake/Mock GPS detected! Auto-closing shift and alerting Owner.",
+          remainingSec: 0,
+        });
+        void triggerAntiCheatAutoCheckout(
+          "MOCK_GPS",
+          lang === "bn"
+            ? "ফেক/মক GPS ব্যবহার শনাক্ত হওয়ায় শিফট অটো চেক-আউট হয়েছে।"
+            : "Mock GPS detected — shift auto checked out."
+        );
+        return;
+      }
+
+      const clockRes =
+        Date.now() - lastServerCheck > 60_000
+          ? await verifyServerClockSkew(cur.checkInMs).finally(() => {
+              lastServerCheck = Date.now();
+            })
+          : checkClockIntegrity(cur.checkInMs);
+      if (clockRes.tampered) {
+        setGpsLostAlert({
+          kind: "TIME_TAMPER",
+          message:
+            clockRes.reason ||
+            (lang === "bn" ? "ফোনের ঘড়ি পরিবর্তন শনাক্ত হয়েছে!" : "Clock tamper detected!"),
+          remainingSec: 0,
+        });
+        void triggerAntiCheatAutoCheckout(
+          "TIME_TAMPER",
+          clockRes.reason ||
+            (lang === "bn"
+              ? "ফোনের ঘড়ি পরিবর্তনের চেষ্টা করায় শিফট অটো চেক-আউট হয়েছে।"
+              : "System clock tampering detected — shift auto checked out.")
+        );
+        return;
+      }
+
+      let gpsDisabled = isNativeLocationEnabled() === false;
+      if (!gpsDisabled && "permissions" in navigator && typeof navigator.permissions.query === "function") {
+        try {
+          const p = await navigator.permissions.query({ name: "geolocation" as PermissionName });
+          if (p.state === "denied") gpsDisabled = true;
+        } catch {
+          // ignore
+        }
+      }
+      if (!gpsDisabled && gpsDisabledSinceRef.current !== null) {
+        // Watch error fired earlier; keep grace timer ticking unless resolved by a valid fix
+        gpsDisabled = true;
+      }
+
+      if (gpsDisabled) {
+        if (!gpsDisabledSinceRef.current) {
+          gpsDisabledSinceRef.current = Date.now();
+        }
+        const elapsedSec = Math.floor((Date.now() - gpsDisabledSinceRef.current) / 1000);
+        const remainingSec = Math.max(0, 45 - elapsedSec);
+        setGpsLostAlert({
+          kind: "GPS_DISABLED",
+          message:
+            lang === "bn"
+              ? `লোকেশন (GPS) বন্ধ আছে! টাইমার স্থগিত — ${remainingSec} সেকেন্ডের মধ্যে চালু না করলে অটো চেক-আউট হয়ে যাবে।`
+              : `Location (GPS) is OFF! Timer paused — enable within ${remainingSec}s or shift will auto check-out.`,
+          remainingSec,
+        });
+        if (remainingSec <= 0) {
+          void triggerAntiCheatAutoCheckout(
+            "GPS_DISABLED",
+            lang === "bn"
+              ? "লোকেশন (GPS) বন্ধ রাখায় শেষ যাচাইকৃত সময়ে অটো চেক-আউট করা হয়েছে এবং মালিককে জানানো হয়েছে।"
+              : "Location (GPS) was turned off — auto checked out at last verified time and Owner alerted."
+          );
+        }
+      }
+    };
+
+    void runGuard();
+    const timer = window.setInterval(() => void runGuard(), 3000);
+    return () => window.clearInterval(timer);
+  }, [activeSession?.id, lang, triggerAntiCheatAutoCheckout]);
+
+  // Native Foreground Service sync + 90s verified GPS heartbeat + minimize/resume protection
   const drainNativeEvents = useCallback(async () => {
     const events = consumeNativeBackgroundEvents();
     if (events.length === 0) return;
@@ -924,8 +1190,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     let didCheckOut = false;
     for (const ev of events) {
       try {
+        const mappedReason =
+          ev.reason === "GPS_DISABLED_CHECKOUT"
+            ? ("GPS_DISABLED" as const)
+            : ev.reason === "MOCK_GPS"
+              ? ("MOCK_GPS" as const)
+              : undefined;
         await employeeAutoAttendanceApi(token, {
           action: ev.action,
+          reason: mappedReason,
           latitude: ev.latitude,
           longitude: ev.longitude,
           accuracy: ev.accuracy,
@@ -957,7 +1230,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       } else {
         onToast(
           lang === "bn"
-            ? "ব্যাকগ্রাউন্ড GPS প্রস্থান শনাক্ত হয়েছে — অটো Check-Out সম্পন্ন!"
+            ? "ব্যাকগ্রাউন্ড GPS প্রস্থান/সুরক্ষা ইভেন্ট সিঙ্ক হয়েছে — অটো Check-Out সম্পন্ন!"
             : "Background GPS exit synced — Auto Checked Out!"
         );
       }
@@ -998,22 +1271,72 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     nf,
   ]);
 
+  const sendVerifiedHeartbeat = useCallback(async () => {
+    if (!activeSessionRef.current) return;
+    if (isNativeLocationMocked()) {
+      void recordEmployeeHeartbeatApi(token, { isMocked: true, clientTimestampMs: Date.now() }).catch(() => undefined);
+      return;
+    }
+    if (isNativeLocationEnabled() === false) {
+      return;
+    }
+
+    const sendWithCoords = async (lat: number, lng: number, acc: number) => {
+      const check = validateGpsSample(lat, lng, acc, Date.now());
+      if (!check.valid) {
+        if (check.reason === "MOCK_GPS") {
+          void recordEmployeeHeartbeatApi(token, { isMocked: true, clientTimestampMs: Date.now() }).catch(() => undefined);
+        }
+        return;
+      }
+      lastValidGpsAtRef.current = Date.now();
+      const dist =
+        shop.latitude !== null && shop.longitude !== null
+          ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
+          : gpsStatusRef.current?.distanceMeters ?? undefined;
+      try {
+        const res = await recordEmployeeHeartbeatApi(token, {
+          latitude: lat,
+          longitude: lng,
+          accuracy: acc,
+          distanceMeters: dist,
+          isMocked: false,
+          clientTimestampMs: Date.now(),
+        });
+        if (res.ok || res.autoCheckedOut) {
+          await onRefresh();
+        }
+      } catch {
+        // ignore transient network failure
+      }
+    };
+
+    const cached = gpsStatusRef.current;
+    if (cached && Date.now() - cached.updatedAt < 45_000) {
+      await sendWithCoords(cached.lat, cached.lng, cached.accuracy);
+      return;
+    }
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          void sendWithCoords(pos.coords.latitude, pos.coords.longitude, Math.round(pos.coords.accuracy));
+        },
+        () => {
+          // Do NOT extend heartbeat without valid GPS
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+      );
+    }
+  }, [token, shop.latitude, shop.longitude, onRefresh]);
+
   useEffect(() => {
     if (!activeSession) return;
     const heartbeatTimer = window.setInterval(() => {
-      const dist = gpsStatusRef.current?.distanceMeters ?? undefined;
-      void recordEmployeeHeartbeatApi(
-        token,
-        typeof dist === "number" ? { distanceMeters: dist } : undefined
-      )
-        .then((res) => {
-          if (res.ok) return onRefresh();
-          return undefined;
-        })
-        .catch(() => undefined);
-    }, 120_000);
+      void sendVerifiedHeartbeat();
+    }, 90_000);
     return () => window.clearInterval(heartbeatTimer);
-  }, [activeSession?.id, token, onRefresh]);
+  }, [activeSession?.id, sendVerifiedHeartbeat]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -1039,10 +1362,10 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         return;
       }
 
-      // Returned to foreground: drain native background events, pulse heartbeat, and verify GPS
+      // Returned to foreground: drain native background events, pulse verified GPS heartbeat
       void drainNativeEvents();
       if (curSession) {
-        void recordEmployeeHeartbeatApi(token).then(() => onRefresh()).catch(() => undefined);
+        void sendVerifiedHeartbeat();
       }
       if (
         autoWatchEnabled &&
@@ -1063,20 +1386,83 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     shop.longitude,
     autoWatchEnabled,
     standbyWatchEnabled,
-    token,
     lang,
     nf,
     drainNativeEvents,
-    onRefresh,
+    sendVerifiedHeartbeat,
     runGpsCheck,
   ]);
 
   const handleClockToggle = async () => {
     setBusy(true);
     try {
-      const res = await employeeClockToggleApi(token);
+      let gpsPayload:
+        | {
+            latitude?: number;
+            longitude?: number;
+            accuracy?: number;
+            isMocked?: boolean;
+            clientTimestampMs?: number;
+          }
+        | undefined = { clientTimestampMs: Date.now(), isMocked: isNativeLocationMocked() };
+
+      if (!activeSession && shop.latitude !== null && shop.longitude !== null) {
+        if (isNativeLocationMocked()) {
+          throw new Error(
+            lang === "bn"
+              ? "ফেক/মক GPS বন্ধ না করলে Check-In করা যাবে না!"
+              : "Disable Fake/Mock GPS before Checking In."
+          );
+        }
+        const cached = gpsStatusRef.current;
+        if (cached && Date.now() - cached.updatedAt < 20_000) {
+          gpsPayload = {
+            latitude: cached.lat,
+            longitude: cached.lng,
+            accuracy: cached.accuracy,
+            isMocked: false,
+            clientTimestampMs: Date.now(),
+          };
+        } else if (navigator.geolocation) {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 10000,
+              maximumAge: 8000,
+            });
+          }).catch(() => null);
+          if (!pos) {
+            throw new Error(
+              lang === "bn"
+                ? "Check-In করার আগে ফোনের GPS লোকেশন যাচাই করা আবশ্যক। লোকেশন চালু করে আবার চেষ্টা করুন।"
+                : "Active GPS verification is required before Check-In."
+            );
+          }
+          const validCheck = validateGpsSample(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            pos.coords.accuracy,
+            pos.timestamp || Date.now(),
+            pos.coords.speed
+          );
+          if (!validCheck.valid) {
+            throw new Error(validCheck.message || "Invalid GPS sample.");
+          }
+          gpsPayload = {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy),
+            isMocked: false,
+            clientTimestampMs: Date.now(),
+          };
+          lastValidGpsAtRef.current = Date.now();
+        }
+      }
+
+      const res = await employeeClockToggleApi(token, gpsPayload);
       if (res.isCheckedIn) {
         const ts = Date.now();
+        lastValidGpsAtRef.current = ts;
         try {
           localStorage.removeItem(manualOutStorageKey);
           localStorage.setItem(manualOutResumeKey, String(ts));
@@ -1376,9 +1762,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         ) : null}
 
         {/* TOP ROTATING MOTIVATIONAL MESSAGE BANNER */}
-        <section className="rounded-2xl border border-emerald-700/30 bg-[#0B162C] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="rounded-2xl border border-emerald-700/30 bg-[#0B162C] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-stm-fade-up">
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 animate-stm-float">
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="space-y-1">
@@ -1472,10 +1858,32 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           );
         })()}
 
+        {/* ANTI-CHEAT TIMER FREEZE / GPS TAMPER ALERT BANNER */}
+        {gpsLostAlert && activeSession && (
+          <section className="rounded-2xl border-2 border-rose-500 bg-rose-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-xs">
+                <div className="font-extrabold text-rose-500">
+                  {lang === "bn" ? "শিফট টাইমার স্থগিত (অ্যান্টি-চিট সুরক্ষা)" : "Shift Timer Frozen (Anti-Cheat Guard)"}
+                </div>
+                <p className="text-slate-800 dark:text-slate-100 font-medium">{gpsLostAlert.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void runGpsCheck()}
+              className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0"
+            >
+              {lang === "bn" ? "এখনই GPS যাচাই করুন" : "Verify GPS Now"}
+            </button>
+          </section>
+        )}
+
         {/* HERO SPLIT: FULL 10-METRIC WALLET (LEFT) + WORK TIME, GPS & SHOP CLOSE (RIGHT) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Complete Digital Wallet Card (6 cols) */}
-          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-5">
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d1 transition-colors hover:border-emerald-600/35">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
@@ -1544,26 +1952,36 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           </div>
 
           {/* Working Time, Today's Attendance & Shop Close Access (6 cols) */}
-          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-4">
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-4 animate-stm-fade-up-d2 transition-colors hover:border-emerald-600/35">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
+              <div className="space-y-2 min-w-0">
                 <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
                   <Clock className="w-4 h-4" />
                   <span>{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Total Work Time"}</span>
-                </div>
-                <div className="text-3xl font-extrabold font-mono-tabular mt-1.5 flex items-baseline gap-2.5">
-                  <span>
-                    {activeSession
-                      ? formatElapsedTimer(todayStats.totalMs > 0 ? todayStats.totalMs : liveExtraMs, nf)
-                      : formatDurationCompact(todayTotalMinutes, lang, nf)}
-                  </span>
                   {activeSession && (
-                    <span className="text-xs font-bold text-emerald-600 dark:text-[#34D399]">
-                      {lang === "bn" ? "● লাইভ" : "● LIVE"}
+                    <span className="ml-1 text-[11px] font-bold text-emerald-600 dark:text-[#34D399]">
+                      {lang === "bn" ? "· লাইভ" : "· LIVE"}
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-slate-500 font-mono-tabular mt-1">
+
+                <AnimatedWorkTimer
+                  elapsedMs={
+                    activeSession
+                      ? todayStats.totalMs > 0
+                        ? todayStats.totalMs
+                        : liveExtraMs
+                      : todayTotalMinutes * 60000
+                  }
+                  totalMinutes={todayTotalMinutes}
+                  isActive={Boolean(activeSession)}
+                  progressPct={todayPct}
+                  nf={nf}
+                  lang={lang}
+                  size="lg"
+                />
+
+                <div className="text-xs text-slate-500 font-mono-tabular">
                   {activeSession && todayStats.completedMs > 0 ? (
                     <span>
                       {lang === "bn" ? "চলমান শিফট:" : "Current Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
@@ -1593,9 +2011,16 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Daily progress bar */}
-            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div className="h-full bg-emerald-600 transition-all" style={{ width: `${todayPct}%` }} />
+            {/* Animated Daily Progress Bar with Shimmer */}
+            <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="relative h-full bg-gradient-to-r from-emerald-600 to-[#34D399] rounded-full transition-all duration-500 overflow-hidden"
+                style={{ width: `${todayPct}%` }}
+              >
+                {(activeSession || todayPct > 0) && (
+                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-stm-shimmer" />
+                )}
+              </div>
             </div>
 
             {/* Dedicated Today Work Breakdown Row */}
@@ -1676,7 +2101,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={handleClockToggle}
-                  className={`min-h-[46px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white ${
+                  className={`min-h-[46px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white transition-all active:scale-[0.98] ${
                     activeSession ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-700 hover:bg-emerald-600"
                   }`}
                 >
@@ -1733,7 +2158,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         </div>
 
         {/* SMART GPS GEOFENCE CHECK-IN CARD + ANDROID GUIDANCE */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 animate-stm-fade-up-d3">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
               <MapPin className="w-4 h-4" />
@@ -1908,7 +2333,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               key={k}
               type="button"
               onClick={() => setEmpTab(k)}
-              className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
                 empTab === k
                   ? "bg-emerald-700 text-white shadow-xs"
                   : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -1922,7 +2347,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         {/* TAB 1: READ-ONLY ATTENDANCE */}
         {empTab === "ATTENDANCE" && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
+          <div key="ATTENDANCE" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 animate-stm-fade-up">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">
                 {lang === "bn" ? "আজকের দিনের কাজ ও উপস্থিতি ইতিহাস" : "Today's Work & Attendance History"}
@@ -2013,7 +2438,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         {/* TAB 2: READ-ONLY WALLET & FINES */}
         {empTab === "WALLET" && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
+          <div key="WALLET" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 animate-stm-fade-up">
             <h2 className="text-sm font-bold">
               {lang === "bn" ? "বেতন প্রাপ্তি, অগ্রিম, বোনাস ও জরিমানার হিসাব" : "Salary Payouts, Advances, Bonuses & Fines Ledger"}
             </h2>
@@ -2058,7 +2483,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         {/* TAB 3: RAISE REQUEST & SOS */}
         {empTab === "REQUESTS" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div key="REQUESTS" className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-stm-fade-up">
             <form
               onSubmit={handleRaiseRequest}
               className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-3.5"

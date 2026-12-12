@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -19,7 +20,9 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -50,6 +53,9 @@ class ShopLocationService : Service() {
         const val KEY_STATUS_TEXT = "duty_status_text"
         const val KEY_LAST_DIST_M = "duty_last_dist_m"
         const val KEY_PENDING_EVENTS = "pending_native_events"
+        const val KEY_LAST_VALID_LOC_MS = "duty_last_valid_loc_ms"
+        const val KEY_LAST_MOCK_MS = "duty_last_mock_ms"
+        const val KEY_GPS_DISABLED_SINCE_MS = "duty_gps_disabled_since_ms"
 
         const val ACTION_START = "com.shoptimemaster.app.ACTION_START_DUTY"
         const val ACTION_START_STANDBY = "com.shoptimemaster.app.ACTION_START_STANDBY"
@@ -101,8 +107,9 @@ class ShopLocationService : Service() {
             val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
             val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
             if (isDuty || isWatch) {
+                checkHardwareLocationState()
                 updateStickyNotification()
-                mainHandler.postDelayed(this, 60_000L)
+                mainHandler.postDelayed(this, 20_000L)
             }
         }
     }
@@ -111,6 +118,12 @@ class ShopLocationService : Service() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
             handleLocationUpdate(loc)
+        }
+
+        override fun onLocationAvailability(availability: LocationAvailability) {
+            if (!availability.isLocationAvailable) {
+                checkHardwareLocationState()
+            }
         }
     }
 
@@ -169,10 +182,16 @@ class ShopLocationService : Service() {
         }
 
         if (intent?.action != ACTION_UPDATE_STATUS) {
+            if (intent?.action == ACTION_START) {
+                prefs.edit()
+                    .putLong(KEY_LAST_VALID_LOC_MS, System.currentTimeMillis())
+                    .remove(KEY_GPS_DISABLED_SINCE_MS)
+                    .apply()
+            }
             startLocationTracking()
         }
         mainHandler.removeCallbacks(tickerRunnable)
-        mainHandler.postDelayed(tickerRunnable, 60_000L)
+        mainHandler.postDelayed(tickerRunnable, 20_000L)
         return START_STICKY
     }
 
@@ -248,11 +267,118 @@ class ShopLocationService : Service() {
         locationStarted = false
     }
 
+    private fun isMockLocation(loc: Location): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                loc.isMock
+            } else {
+                @Suppress("DEPRECATION")
+                loc.isFromMockProvider
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun checkHardwareLocationState() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
+        val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
+        if (!isDuty && !isWatch) return
+
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val enabled = try {
+            LocationManagerCompat.isLocationEnabled(lm)
+        } catch (_: Exception) {
+            true
+        }
+        val hasPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (enabled && hasPerm) {
+            if (prefs.contains(KEY_GPS_DISABLED_SINCE_MS)) {
+                prefs.edit().remove(KEY_GPS_DISABLED_SINCE_MS).apply()
+            }
+            return
+        }
+
+        if (!isDuty) return
+
+        val now = System.currentTimeMillis()
+        val disabledSince = prefs.getLong(KEY_GPS_DISABLED_SINCE_MS, 0L)
+        if (disabledSince <= 0L) {
+            prefs.edit().putLong(KEY_GPS_DISABLED_SINCE_MS, now).apply()
+            return
+        }
+
+        if (now - disabledSince >= 45_000L) {
+            val checkInMs = prefs.getLong(KEY_CHECKIN_MS, now)
+            val lastValidMs = max(checkInMs, prefs.getLong(KEY_LAST_VALID_LOC_MS, checkInMs))
+            val shopName = prefs.getString(KEY_SHOP_NAME, "Shop") ?: "Shop"
+            val shopLat = Double.fromBits(prefs.getLong(KEY_SHOP_LAT_BITS, 0L))
+            val shopLng = Double.fromBits(prefs.getLong(KEY_SHOP_LNG_BITS, 0L))
+
+            recordPendingSystemEvent(
+                action = "AUTO_CHECKOUT",
+                lat = shopLat,
+                lng = shopLng,
+                timestampMs = lastValidMs,
+                reason = "GPS_DISABLED_CHECKOUT"
+            )
+            showGeofenceAlertNotification(
+                title = "⚠️ $shopName — GPS বন্ধ করায় অটো Check-Out",
+                body = "ডিউটি চলাকালীন লোকেশন বন্ধ বা অনুমতি বাতিল হওয়ায় শেষ যাচাইকৃত GPS সময়ে Check-Out হয়েছে।"
+            )
+            prefs.edit()
+                .putBoolean(KEY_DUTY_ACTIVE, false)
+                .remove(KEY_GPS_DISABLED_SINCE_MS)
+                .apply()
+
+            if (!isWatch) {
+                stopLocationTracking()
+                mainHandler.removeCallbacks(tickerRunnable)
+                stopServiceForegroundAndSelf()
+            }
+        }
+    }
+
     private fun handleLocationUpdate(loc: Location) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isDuty = prefs.getBoolean(KEY_DUTY_ACTIVE, false)
         val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
         if (!isDuty && !isWatch) return
+
+        val nowMs = System.currentTimeMillis()
+        if (isMockLocation(loc)) {
+            prefs.edit().putLong(KEY_LAST_MOCK_MS, nowMs).apply()
+            if (isDuty) {
+                val shopName = prefs.getString(KEY_SHOP_NAME, "Shop") ?: "Shop"
+                val checkInMs = prefs.getLong(KEY_CHECKIN_MS, nowMs)
+                val lastValidMs = max(checkInMs, prefs.getLong(KEY_LAST_VALID_LOC_MS, checkInMs))
+                recordPendingEvent("AUTO_CHECKOUT", loc, 0, lastValidMs, "MOCK_GPS")
+                showGeofenceAlertNotification(
+                    title = "⚠️ $shopName — ফেক/মক GPS শনাক্ত হয়েছে",
+                    body = "অবৈধ বা নকল GPS ব্যবহার করায় অটো Check-Out ও মালিককে সতর্কবার্তা পাঠানো হয়েছে।"
+                )
+                prefs.edit().putBoolean(KEY_DUTY_ACTIVE, false).apply()
+                if (!isWatch) {
+                    stopLocationTracking()
+                    mainHandler.removeCallbacks(tickerRunnable)
+                    stopServiceForegroundAndSelf()
+                }
+            }
+            return
+        }
+
+        prefs.edit()
+            .putLong(KEY_LAST_VALID_LOC_MS, nowMs)
+            .remove(KEY_GPS_DISABLED_SINCE_MS)
+            .apply()
 
         val shopLat = Double.fromBits(prefs.getLong(KEY_SHOP_LAT_BITS, 0L))
         val shopLng = Double.fromBits(prefs.getLong(KEY_SHOP_LNG_BITS, 0L))
@@ -329,7 +455,8 @@ class ShopLocationService : Service() {
         action: String,
         loc: Location,
         distM: Int,
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        reason: String? = null
     ) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_PENDING_EVENTS, "[]") ?: "[]"
@@ -345,6 +472,36 @@ class ShopLocationService : Service() {
             put("accuracy", loc.accuracy.roundToInt())
             put("distanceMeters", distM)
             put("timestampMs", timestampMs)
+            if (!reason.isNullOrBlank()) {
+                put("reason", reason)
+            }
+        }
+        arr.put(ev)
+        prefs.edit().putString(KEY_PENDING_EVENTS, arr.toString()).apply()
+    }
+
+    private fun recordPendingSystemEvent(
+        action: String,
+        lat: Double,
+        lng: Double,
+        timestampMs: Long,
+        reason: String
+    ) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PENDING_EVENTS, "[]") ?: "[]"
+        val arr = try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val ev = JSONObject().apply {
+            put("action", action)
+            put("latitude", lat)
+            put("longitude", lng)
+            put("accuracy", 999)
+            put("distanceMeters", 0)
+            put("timestampMs", timestampMs)
+            put("reason", reason)
         }
         arr.put(ev)
         prefs.edit().putString(KEY_PENDING_EVENTS, arr.toString()).apply()

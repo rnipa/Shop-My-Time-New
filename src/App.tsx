@@ -20,9 +20,11 @@ import { AdminWorkspace } from "./components/AdminWorkspace";
 import { EmployeeWorkspace } from "./components/EmployeeWorkspace";
 import { FrontAuthPage } from "./components/FrontAuthPage";
 import { HistoryView, ManualEntryModal } from "./components/HistoryView";
+import { LocationGateOverlay } from "./components/LocationGateOverlay";
 import { OnboardingFlow, PinLockScreen } from "./components/OnboardingFlow";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallBanner";
 import { SettingsView } from "./components/SettingsView";
+import { SplashIntroScreen } from "./components/SplashIntroScreen";
 import { TeamWorkspaceView } from "./components/TeamWorkspaceView";
 import { ExitReasonModal, TrackerView } from "./components/TrackerView";
 import { fetchWorkspaceApi } from "./services/teamApi";
@@ -97,6 +99,7 @@ type MainTab = "HOME" | "TRACKER" | "HISTORY" | "ANALYTICS" | "TEAM" | "SETTINGS
 
 export default function App() {
   const [booting, setBooting] = useState(true);
+  const [showIntro, setShowIntro] = useState(true);
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<MainTab>("TEAM");
   const [analyticsSubTab, setAnalyticsSubTab] = useState<"REPORTS" | "INCOME" | "GOALS" | "COACH" | "EXPORT" | undefined>(undefined);
@@ -424,13 +427,11 @@ export default function App() {
     setPrefs(currentPrefs);
   }, []);
 
-  // Initial load + brief splash
+  // Initial data load
   useEffect(() => {
     let mounted = true;
     loadAllData().then(() => {
-      setTimeout(() => {
-        if (mounted) setBooting(false);
-      }, 350);
+      if (mounted) setBooting(false);
     });
     return () => {
       mounted = false;
@@ -819,99 +820,105 @@ export default function App() {
     );
   }, [cloudAlerts, firebaseUser, dismissedUrgentAlertId]);
 
-  if (booting) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#070B0E] text-slate-100 gap-4">
-        <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-          <Store className="w-7 h-7" />
-        </div>
-        <div className="text-center">
-          <h1 className="text-xl font-bold tracking-tight">SHOP TIME MASTER</h1>
-          <p className="text-xs text-slate-400 mt-1">দোকান পরিচালনা, উপস্থিতি ও ওয়ালেট সিস্টেম</p>
-        </div>
-      </div>
-    );
-  }
-
   // V3 Dual-Portal Entry: FrontAuthPage -> AdminWorkspace or EmployeeWorkspace
-  if (!classicMode) {
+  if (booting || !classicMode) {
     return (
       <>
-        {!authSession ? (
-          <FrontAuthPage
-            prefs={prefs}
-            onToggleLanguage={() => void handleToggleLanguage()}
-            onToggleTheme={() => void handleToggleTheme()}
-            onAuthenticated={async (authRes) => {
-              setAuthSession(authRes);
-              try {
-                const snap = await fetchWorkspaceApi(authRes.token);
-                setWorkspace(snap);
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : "Failed to load workspace");
-              }
-            }}
-            onGoogleAdminFallback={async () => {
-              setClassicMode(true);
-            }}
-            onToast={showToast}
-          />
-        ) : !workspace ? (
-          <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#070B0E] text-slate-900 dark:text-slate-100 gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500">
-              <Store className="w-6 h-6" />
-            </div>
-            <div className="text-sm font-semibold">
-              {prefs.language === "bn" ? "দোকানের ড্যাশবোর্ড লোড হচ্ছে..." : "Loading Shop Workspace..."}
-            </div>
-          </div>
-        ) : workspace.currentUser.role === "ADMIN" ? (
-          <AdminWorkspace
-            token={authSession.token}
-            snapshot={workspace}
-            prefs={prefs}
-            nowMs={nowMs}
-            onRefresh={refreshPortalWorkspace}
-            onSignOut={handleSignOutPortal}
-            onToggleLanguage={() => void handleToggleLanguage()}
-            onToggleTheme={() => void handleToggleTheme()}
-            onToast={showToast}
-          />
-        ) : (
-          <EmployeeWorkspace
-            token={authSession.token}
-            snapshot={workspace}
-            prefs={prefs}
-            nowMs={nowMs}
-            onRefresh={refreshPortalWorkspace}
-            onSignOut={handleSignOutPortal}
-            onToggleLanguage={() => void handleToggleLanguage()}
-            onToggleTheme={() => void handleToggleTheme()}
-            onToast={showToast}
+        {showIntro && (
+          <SplashIntroScreen
+            dataReady={!booting}
+            onComplete={() => setShowIntro(false)}
           />
         )}
 
-        {toastMsg && (
-          <div className="fixed top-16 lg:top-4 right-4 z-50 max-w-sm rounded-xl border border-emerald-500/40 bg-slate-900 text-slate-100 px-4 py-3 text-xs font-medium shadow-lg no-print">
-            {toastMsg}
-          </div>
+        {!booting && (
+          <LocationGateOverlay lang={prefs.language}>
+            <OfflineIndicator lang={prefs.language} />
+            {!authSession ? (
+              <FrontAuthPage
+                prefs={prefs}
+                onToggleLanguage={() => void handleToggleLanguage()}
+                onToggleTheme={() => void handleToggleTheme()}
+                onAuthenticated={async (authRes) => {
+                  setAuthSession(authRes);
+                  try {
+                    const snap = await fetchWorkspaceApi(authRes.token);
+                    setWorkspace(snap);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Failed to load workspace");
+                  }
+                }}
+                onGoogleAdminFallback={async () => {
+                  setClassicMode(true);
+                }}
+                onToast={showToast}
+              />
+            ) : !workspace ? (
+              <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#070B0E] text-slate-900 dark:text-slate-100 gap-4 animate-stm-fade-up">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 animate-stm-float">
+                  <Store className="w-6 h-6" />
+                </div>
+                <div className="text-sm font-semibold">
+                  {prefs.language === "bn" ? "দোকানের ড্যাশবোর্ড লোড হচ্ছে..." : "Loading Shop Workspace..."}
+                </div>
+              </div>
+            ) : workspace.currentUser.role === "ADMIN" ? (
+              <AdminWorkspace
+                token={authSession.token}
+                snapshot={workspace}
+                prefs={prefs}
+                nowMs={nowMs}
+                onRefresh={refreshPortalWorkspace}
+                onSignOut={handleSignOutPortal}
+                onToggleLanguage={() => void handleToggleLanguage()}
+                onToggleTheme={() => void handleToggleTheme()}
+                onToast={showToast}
+              />
+            ) : (
+              <EmployeeWorkspace
+                token={authSession.token}
+                snapshot={workspace}
+                prefs={prefs}
+                nowMs={nowMs}
+                onRefresh={refreshPortalWorkspace}
+                onSignOut={handleSignOutPortal}
+                onToggleLanguage={() => void handleToggleLanguage()}
+                onToggleTheme={() => void handleToggleTheme()}
+                onToast={showToast}
+              />
+            )}
+
+            {toastMsg && (
+              <div className="fixed top-16 lg:top-4 right-4 z-50 max-w-sm rounded-xl border border-emerald-500/40 bg-slate-900 text-slate-100 px-4 py-3 text-xs font-medium shadow-lg no-print animate-stm-fade-up">
+                {toastMsg}
+              </div>
+            )}
+          </LocationGateOverlay>
         )}
       </>
     );
   }
 
   if (prefs.pinHash && !pinUnlocked) {
-    return <PinLockScreen prefs={prefs} onUnlock={() => setPinUnlocked(true)} />;
+    return (
+      <LocationGateOverlay lang={prefs.language}>
+        <OfflineIndicator lang={prefs.language} />
+        <PinLockScreen prefs={prefs} onUnlock={() => setPinUnlocked(true)} />
+      </LocationGateOverlay>
+    );
   }
 
   if (!prefs.onboardingCompleted || !prefs.shopSetupCompleted || !prefs.locationPromptSeen) {
     return (
-      <OnboardingFlow
-        prefs={prefs}
-        shop={shop}
-        goalSettings={goalSettings}
-        onComplete={loadAllData}
-      />
+      <LocationGateOverlay lang={prefs.language}>
+        <OfflineIndicator lang={prefs.language} />
+        <OnboardingFlow
+          prefs={prefs}
+          shop={shop}
+          goalSettings={goalSettings}
+          onComplete={loadAllData}
+        />
+      </LocationGateOverlay>
     );
   }
 
@@ -940,7 +947,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row">
+    <LocationGateOverlay lang={lang}>
+      <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0D1310] p-5 justify-between sticky top-0 h-screen no-print">
         <div className="space-y-6">
@@ -981,7 +989,7 @@ export default function App() {
                     setSettingsSubTab(undefined);
                     setActiveTab(key);
                   }}
-                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors ${
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-all duration-150 active:scale-[0.98] ${
                     active
                       ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold"
                       : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60"
@@ -1093,7 +1101,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8">
+          <div key={activeTab} className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8 animate-stm-fade-up">
             {activeTab === "HOME" && (
               <DashboardView
                 nowMs={nowMs}
@@ -1299,8 +1307,8 @@ export default function App() {
 
       {/* Alert Drawer Modal */}
       {alertDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 no-print">
-          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-h-[82vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 no-print animate-stm-backdrop">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-h-[82vh] flex flex-col animate-stm-modal">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Bell className="w-4 h-4 text-emerald-500" />
@@ -1431,10 +1439,11 @@ export default function App() {
 
       {/* Subtle Toast */}
       {toastMsg && (
-        <div className="fixed top-16 lg:top-4 right-4 z-50 max-w-sm rounded-xl border border-emerald-500/40 bg-zinc-900 text-zinc-100 px-4 py-3 text-xs font-medium shadow-lg no-print">
+        <div className="fixed top-16 lg:top-4 right-4 z-50 max-w-sm rounded-xl border border-emerald-500/40 bg-zinc-900 text-zinc-100 px-4 py-3 text-xs font-medium shadow-lg no-print animate-stm-fade-up">
           {toastMsg}
         </div>
       )}
-    </div>
+      </div>
+    </LocationGateOverlay>
   );
 }

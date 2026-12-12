@@ -142,6 +142,8 @@ export interface TeamAttendanceLog {
   outsideReason?: string;
   notes?: string;
   adminNote?: string;
+  lastVerifiedGpsMs?: number;
+  integrityFlags?: string[];
   createdAt: number;
   updatedAt: number;
 }

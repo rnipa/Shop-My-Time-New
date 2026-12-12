@@ -31,6 +31,7 @@ import {
   Settings,
   Share2,
   Shield,
+  ShieldAlert,
   Store,
   Sun,
   Trash2,
@@ -84,6 +85,10 @@ import {
   formatTimeDhaka,
   getDhakaDateParts,
 } from "../utils/dhakaTime";
+import {
+  formatIntegrityFlagLabel,
+  getLogIntegrityFlags,
+} from "../utils/antiCheat";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase/firebase";
 import {
@@ -648,6 +653,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     return ids.size;
   }, [attendanceLogs, todayDateStr]);
   const absentTodayCount = Math.max(0, activeStaff.length - presentTodayCount);
+
+  const recentIntegrityAlerts = useMemo(() => {
+    const cutoffMs = nowMs - 48 * 3600_000;
+    const items: Array<{ log: TeamAttendanceLog; flags: ReturnType<typeof getLogIntegrityFlags> }> = [];
+    for (const l of attendanceLogs) {
+      if ((l.checkOutMs ?? l.checkInMs) < cutoffMs) continue;
+      const flags = getLogIntegrityFlags(l);
+      if (flags.length > 0) {
+        items.push({ log: l, flags });
+      }
+    }
+    return items;
+  }, [attendanceLogs, nowMs]);
 
   const pendingRequests = useMemo(() => requests.filter((r) => r.status === "PENDING"), [requests]);
   const handledRequests = useMemo(() => requests.filter((r) => r.status !== "PENDING"), [requests]);
@@ -1372,7 +1390,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   key={key}
                   type="button"
                   onClick={() => setTab(key)}
-                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-colors ${
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-all duration-150 active:scale-[0.98] ${
                     active
                       ? "bg-emerald-700 text-white font-semibold"
                       : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5"
@@ -1709,10 +1727,53 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 1: OVERVIEW ==================== */}
           {tab === "OVERVIEW" && (
-            <div className="space-y-6">
+            <div key="OVERVIEW" className="space-y-6 animate-stm-fade-up">
+              {recentIntegrityAlerts.length > 0 && (
+                <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+                      <ShieldAlert className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                        {lang === "bn"
+                          ? `অ্যান্টি-চিট / GPS সতর্কতা (${formatNumber(recentIntegrityAlerts.length, nf)}টি)`
+                          : `Anti-Cheat / Integrity Alerts (${recentIntegrityAlerts.length})`}
+                      </div>
+                      <div className="text-xs text-slate-700 dark:text-slate-300 flex flex-wrap gap-1.5">
+                        {recentIntegrityAlerts.slice(0, 5).map(({ log, flags }) => (
+                          <span
+                            key={log.id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+                          >
+                            <span>{log.employeeName}:</span>
+                            <span>{flags.map((f) => formatIntegrityFlagLabel(f, lang)).join(", ")}</span>
+                          </span>
+                        ))}
+                        {recentIntegrityAlerts.length > 5 && (
+                          <span className="text-[11px] font-semibold text-rose-500">
+                            +{formatNumber(recentIntegrityAlerts.length - 5, nf)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("REPORTS");
+                      setReportSubView("ATTENDANCE");
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0"
+                  >
+                    {lang === "bn" ? "উপস্থিতি লগ দেখুন" : "Review Attendance Logs"}
+                  </button>
+                </div>
+              )}
+
               {/* 8 KPI Strip */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "মোট কর্মচারী" : "Total Employees"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular">{formatNumber(staffOnly.length, nf)}</div>
                   <div className="text-[11px] text-emerald-600 dark:text-[#34D399]">
@@ -1720,7 +1781,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "আজ উপস্থিত" : "Present Today"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-emerald-600 dark:text-[#34D399]">
                     {formatNumber(presentTodayCount, nf)}
@@ -1730,7 +1791,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "আজ অনুপস্থিত" : "Absent Today"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-rose-500">
                     {formatNumber(absentTodayCount, nf)}
@@ -1740,7 +1801,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "বর্তমানে কর্মরত" : "Currently Working"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-[#34D399]">
                     {formatNumber(checkedInCount, nf)}
@@ -1750,7 +1811,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "আজকের মোট কাজ" : "Today's Team Work"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-emerald-600 dark:text-[#34D399]">
                     {formatDurationCompact(totals.todayMinutes, lang, nf)}
@@ -1760,7 +1821,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "মাসিক বেতন ব্যয়" : "Monthly Salary Expense"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-emerald-600 dark:text-[#34D399]">
                     {formatCurrencyBDT(totals.monthPayrollExpense, nf, 0)}
@@ -1770,7 +1831,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "অপেক্ষমান আবেদন" : "Pending Requests"}</div>
                   <div className="text-2xl font-extrabold font-mono-tabular text-amber-500">
                     {formatNumber(pendingRequests.length, nf)}
@@ -1780,7 +1841,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/35">
                   <div className="text-xs text-slate-500">{lang === "bn" ? "দোকানের অবস্থা" : "Shop Status"}</div>
                   <div className={`text-2xl font-extrabold font-mono-tabular ${shop.isOpen ? "text-emerald-600 dark:text-[#34D399]" : "text-rose-500"}`}>
                     {shop.isOpen ? "OPEN" : "CLOSED"}
@@ -1847,8 +1908,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         const activeLog = emp.isCheckedIn
                           ? attendanceLogs.find((l) => l.employeeId === emp.id && l.status === "ACTIVE")
                           : undefined;
-                        const lastPingMs = activeLog ? (activeLog.updatedAt || activeLog.checkInMs) : 0;
+                        const lastPingMs = activeLog
+                          ? (activeLog.lastVerifiedGpsMs || activeLog.updatedAt || activeLog.checkInMs)
+                          : 0;
                         const staleMins = activeLog ? Math.max(0, Math.floor((nowMs - lastPingMs) / 60000)) : 0;
+                        const isGpsSignalWarn = Boolean(activeLog && staleMins >= 5 && staleMins < 20);
                         const isOfflineStale = Boolean(activeLog && staleMins >= 20);
                         return (
                           <div
@@ -1872,11 +1936,18 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 }`}>
                                   {lang === "bn" ? "আজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
                                 </span>
+                                {isGpsSignalWarn && activeLog && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                                    {lang === "bn"
+                                      ? `GPS সিগন্যাল নেই (${formatNumber(staleMins, nf)} মি.)`
+                                      : `No GPS Ping (${staleMins}m)`}
+                                  </span>
+                                )}
                                 {isOfflineStale && activeLog && (
-                                  <span className="text-[11px] font-bold text-amber-500">
+                                  <span className="text-[11px] font-bold text-rose-500">
                                     · {lang === "bn"
-                                      ? `অফলাইন/অ্যাপ বন্ধ (${formatNumber(staleMins, nf)} মি. আগে পিং: ${formatTimeDhaka(lastPingMs, lang, nf)})`
-                                      : `App Offline (${staleMins}m since ping at ${formatTimeDhaka(lastPingMs, lang, nf)})`}
+                                      ? `অফলাইন/GPS বন্ধ (${formatNumber(staleMins, nf)} মি. আগে: ${formatTimeDhaka(lastPingMs, lang, nf)})`
+                                      : `Offline/No GPS (${staleMins}m since ${formatTimeDhaka(lastPingMs, lang, nf)})`}
                                   </span>
                                 )}
                               </div>
@@ -2023,7 +2094,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 2: EMPLOYEES & PAYROLL ==================== */}
           {tab === "EMPLOYEES" && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
+            <div key="EMPLOYEES" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 animate-stm-fade-up">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -2226,7 +2297,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 3: FULL REPORTS & HISTORY ==================== */}
           {tab === "REPORTS" && (
-            <div className="space-y-5">
+            <div key="REPORTS" className="space-y-5 animate-stm-fade-up">
               {/* Sub-view switcher + Export actions */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0F1722] border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full">
@@ -2458,17 +2529,33 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <div className="divide-y divide-slate-200 dark:divide-slate-800">
                       {filteredLogs.map((l) => {
                         const mins = Math.round(((l.checkOutMs ?? nowMs) - l.checkInMs) / 60000);
+                        const flags = getLogIntegrityFlags(l);
                         return (
                           <div key={l.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                            <div className="space-y-0.5">
-                              <div className="font-bold text-sm">
-                                {l.employeeName}{" "}
+                            <div className="space-y-1">
+                              <div className="font-bold text-sm flex flex-wrap items-center gap-1.5">
+                                <span>{l.employeeName}</span>
                                 <span className="text-xs font-normal text-slate-500">
                                   · {l.source} · {l.status}
                                   {l.lateMinutes > 0 ? ` · Late ${l.lateMinutes}m` : ""}
                                   {l.overtimeMinutes > 0 ? ` · OT ${l.overtimeMinutes}m` : ""}
                                   {l.distanceMeters !== undefined ? ` · ${l.distanceMeters}m GPS` : ""}
                                 </span>
+                                {flags.map((flag) => {
+                                  const isSevere = flag === "MOCK_GPS" || flag === "TIME_TAMPER" || flag === "GPS_TELEPORT";
+                                  return (
+                                    <span
+                                      key={flag}
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                        isSevere
+                                          ? "bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400"
+                                          : "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300"
+                                      }`}
+                                    >
+                                      {formatIntegrityFlagLabel(flag, lang)}
+                                    </span>
+                                  );
+                                })}
                               </div>
                               <div className="font-mono-tabular text-slate-500">
                                 {formatDateDhaka(getDhakaDateParts(l.checkInMs).dateStr, lang, nf)} · {formatTimeDhaka(l.checkInMs, lang, nf)} →{" "}
@@ -2625,7 +2712,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 4: SHIFT TEMPLATES & OVERNIGHT RULES ==================== */}
           {tab === "SHIFTS" && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div key="SHIFTS" className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-stm-fade-up">
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2823,7 +2910,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 5: REQUESTS & NOTICES ==================== */}
           {tab === "REQUESTS" && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div key="REQUESTS" className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-stm-fade-up">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-bold">
@@ -3160,7 +3247,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
           {/* ==================== TAB 6: SHOP SETTINGS, GEOFENCE & BACKUP ==================== */}
           {tab === "SETTINGS" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div key="SETTINGS" className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-stm-fade-up">
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -3396,10 +3483,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: ADD / EDIT EMPLOYEE ==================== */}
       {empModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
           <form
             onSubmit={handleSaveEmployee}
-            className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 max-h-[92vh] overflow-y-auto animate-stm-modal"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold">
@@ -3586,8 +3673,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: SYNC CODE FOR OTHER DEVICES ==================== */}
       {syncModalCode && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 animate-stm-modal">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold">
                 {lang === "bn" ? "অন্য ফোন / কর্মীর লগইন Sync Code" : "Staff & Device Shop Sync Code"}
@@ -3639,10 +3726,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: WALLET FINANCIAL ACTION ==================== */}
       {walletModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
           <form
             onSubmit={handleWalletSubmit}
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4"
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 animate-stm-modal"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold">
@@ -3746,10 +3833,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: ATTENDANCE TIME CORRECTION ==================== */}
       {editAttLog && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
           <form
             onSubmit={handleSaveAttendanceCorrection}
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4"
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 animate-stm-modal"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold">{lang === "bn" ? "উপস্থিতির সময় সংশোধন" : "Correct Attendance Time"}</h3>
@@ -3804,8 +3891,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: SALARY CALCULATOR ==================== */}
       {calcOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4 animate-stm-modal">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calculator className="w-5 h-5 text-emerald-600 dark:text-[#34D399]" />
@@ -3868,8 +3955,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* ==================== MODAL: INDIVIDUAL EMPLOYEE FULL REPORT ==================== */}
       {reportEmp && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-5 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-stm-backdrop">
+          <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-5 max-h-[92vh] overflow-y-auto animate-stm-modal">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
               <div>
                 <div className="text-xs text-emerald-600 dark:text-[#34D399] font-semibold">

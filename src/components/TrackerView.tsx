@@ -10,6 +10,7 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
+import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
 import { putItem, uid } from "../db/indexedDb";
 import { GeofenceState } from "../hooks/useGeofenceTracker";
 import { t } from "../i18n/translations";
@@ -65,8 +66,8 @@ export const ExitReasonModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 animate-stm-backdrop">
+      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-h-[90vh] overflow-y-auto animate-stm-modal">
         <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto sm:hidden" />
         <div>
           <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
@@ -315,7 +316,7 @@ export const TrackerView: React.FC<{
             </span>
           </div>
 
-          <div className="py-5 text-center rounded-xl bg-zinc-50 dark:bg-[#090D0B] border border-zinc-200/70 dark:border-zinc-800/80">
+          <div className="py-5 px-4 text-center rounded-xl bg-zinc-50 dark:bg-[#090D0B] border border-zinc-200/70 dark:border-zinc-800/80 space-y-3">
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
               {activeSession
                 ? lang === "bn"
@@ -329,20 +330,23 @@ export const TrackerView: React.FC<{
                     ? "কোনো সক্রিয় সেশন নেই"
                     : "No Active Session"}
             </div>
-            <div
-              className={`text-4xl font-bold font-mono-tabular mt-2 ${
-                activeSession
-                  ? "text-emerald-500"
-                  : activeOutside
-                    ? "text-amber-500"
-                    : "text-zinc-400 dark:text-zinc-600"
-              }`}
-            >
-              {activeSession
-                ? formatElapsedTimer(nowMs - activeSession.checkIn, nf)
-                : activeOutside
-                  ? formatElapsedTimer(nowMs - activeOutside.exitTime, nf)
-                  : formatElapsedTimer(0, nf)}
+            <div className="flex justify-center">
+              <AnimatedWorkTimer
+                elapsedMs={
+                  activeSession
+                    ? nowMs - activeSession.checkIn
+                    : activeOutside
+                      ? nowMs - activeOutside.exitTime
+                      : 0
+                }
+                isActive={Boolean(activeSession)}
+                isOutside={Boolean(activeOutside)}
+                alwaysShowClock={true}
+                progressPct={activeSession ? 100 : 0}
+                nf={nf}
+                lang={lang}
+                size="lg"
+              />
             </div>
           </div>
 
@@ -351,7 +355,7 @@ export const TrackerView: React.FC<{
               <button
                 type="button"
                 onClick={activeOutside ? onReturnToShop : onCheckIn}
-                className="min-h-[50px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm sm:col-span-2 transition-colors"
+                className="min-h-[50px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm sm:col-span-2 transition-all active:scale-[0.98]"
               >
                 {activeOutside ? dict.returnShopBtn : dict.checkInBtn}
               </button>
@@ -360,14 +364,14 @@ export const TrackerView: React.FC<{
                 <button
                   type="button"
                   onClick={onStepOutside}
-                  className="min-h-[50px] rounded-xl border border-amber-500/40 text-amber-500 hover:bg-amber-500/10 font-semibold text-sm transition-colors"
+                  className="min-h-[50px] rounded-xl border border-amber-500/40 text-amber-500 hover:bg-amber-500/10 font-semibold text-sm transition-all active:scale-[0.98]"
                 >
                   {dict.stepOutsideBtn}
                 </button>
                 <button
                   type="button"
                   onClick={onCheckOut}
-                  className="min-h-[50px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition-colors"
+                  className="min-h-[50px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition-all active:scale-[0.98]"
                 >
                   {dict.checkOutBtn}
                 </button>

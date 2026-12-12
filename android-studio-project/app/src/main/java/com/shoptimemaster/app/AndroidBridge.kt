@@ -7,6 +7,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -17,6 +20,7 @@ import android.webkit.JavascriptInterface
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -96,6 +100,69 @@ class AndroidBridge(
                     arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
                     1003
                 )
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun isLocationEnabled(): Boolean {
+        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return try {
+            LocationManagerCompat.isLocationEnabled(lm)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun isNetworkAvailable(): Boolean {
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return try {
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun isLastLocationMocked(): Boolean {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        val lastMockMs = prefs.getLong(ShopLocationService.KEY_LAST_MOCK_MS, 0L)
+        if (lastMockMs <= 0L) return false
+        val ageMs = System.currentTimeMillis() - lastMockMs
+        return ageMs in 0L..120_000L
+    }
+
+    @JavascriptInterface
+    fun openLocationSettings() {
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(intent)
+            } catch (_: Exception) {
+                openAppSettings()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openAppSettings() {
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${activity.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(intent)
+            } catch (_: Exception) {
             }
         }
     }

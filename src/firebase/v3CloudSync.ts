@@ -33,6 +33,7 @@ import {
   WalletTransaction,
   WorkspaceSnapshot,
 } from "../types/team";
+import { extractIntegrityFlagsFromNotes } from "../utils/antiCheat";
 
 export const APK_BRIDGE_AUTH_URL =
   "https://ais-pre-synoddodiqcz6tpwn4lbxg-438660352098.asia-east1.run.app/?apk_auth=1";
@@ -282,7 +283,19 @@ function buildAttendancePayload(l: TeamAttendanceLog, existingCreatedAt?: Timest
     payload.distanceMeters = Math.round(l.distanceMeters);
   }
   if (l.outsideReason) payload.outsideReason = clamp(l.outsideReason, 120);
-  if (l.notes) payload.notes = clamp(l.notes, 400);
+  if (l.notes) {
+    const raw = l.notes.trim();
+    const flagMatches = raw.match(/\[FLAG:[A-Z0-9_]+\]/g) || [];
+    const flagSuffix = Array.from(new Set(flagMatches)).join(" ");
+    if (raw.length <= 400) {
+      payload.notes = raw;
+    } else if (flagSuffix) {
+      const headBudget = Math.max(0, 398 - flagSuffix.length);
+      payload.notes = `${raw.replace(/\[FLAG:[A-Z0-9_]+\]/g, "").trim().slice(0, headBudget)} ${flagSuffix}`.trim();
+    } else {
+      payload.notes = raw.slice(0, 400);
+    }
+  }
   if (l.adminNote) payload.adminNote = clamp(l.adminNote, 400);
   return payload;
 }
@@ -1102,6 +1115,7 @@ export function subscribeV3ShopCloud(params: {
             outsideReason: d.outsideReason,
             notes: d.notes,
             adminNote: d.adminNote,
+            integrityFlags: extractIntegrityFlagsFromNotes(typeof d.notes === "string" ? d.notes : undefined),
             createdAt: Number(d.createdAtMs) || Date.now(),
             updatedAt,
           };

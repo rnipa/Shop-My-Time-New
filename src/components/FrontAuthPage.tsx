@@ -264,7 +264,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
       <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 animate-stm-float">
               <Store className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -306,7 +306,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
         {/* Left Architectural Vector Showcase (7 cols, strictly NO human images) */}
         <div className="lg:col-span-7 flex flex-col justify-between gap-6">
           <div className="space-y-5">
-            <div className="relative rounded-2xl overflow-hidden border border-emerald-800/30 bg-[#0B162C] p-6 sm:p-8 min-h-[260px] flex flex-col justify-between">
+            <div className="relative rounded-2xl overflow-hidden border border-emerald-800/30 bg-[#0B162C] p-6 sm:p-8 min-h-[260px] flex flex-col justify-between animate-stm-fade-up">
               {/* Sleek Geometric Architectural SVG Pattern */}
               <svg
                 aria-hidden="true"
@@ -393,7 +393,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
 
             {/* 3 Crisp Operational Pillars */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2 animate-stm-fade-up-d1 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/40">
                 <div className="w-9 h-9 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-[#34D399] flex items-center justify-center">
                   <Shield className="w-4 h-4" />
                 </div>
@@ -407,7 +407,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2 animate-stm-fade-up-d2 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/40">
                 <div className="w-9 h-9 rounded-xl bg-[#0B162C]/10 dark:bg-[#34D399]/15 text-[#0B162C] dark:text-[#34D399] flex items-center justify-center">
                   <Wallet className="w-4 h-4" />
                 </div>
@@ -421,7 +421,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2 animate-stm-fade-up-d3 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-600/40">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                   <Lock className="w-4 h-4" />
                 </div>
@@ -463,7 +463,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
         </div>
 
         {/* Right Authentication Portal Card (5 cols) */}
-        <div className="lg:col-span-5 flex flex-col">
+        <div className="lg:col-span-5 flex flex-col animate-stm-fade-up-d1">
           <div className="flex-1 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 sm:p-7 flex flex-col justify-between space-y-6">
             <div className="space-y-5">
               {/* Portal Selector: ADMIN vs EMPLOYEE */}
@@ -504,7 +504,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
 
               {/* ADMIN PORTAL */}
               {portal === "ADMIN" && (
-                <div className="space-y-4">
+                <div key={`ADMIN-${adminMode}`} className="space-y-4 animate-stm-fade-up">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
                     <div>
                       <h2 className="text-lg font-extrabold tracking-tight">
@@ -636,7 +636,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                        className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
                       >
                         <span>
                           {busy
@@ -868,7 +868,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                        className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
                       >
                         <Store className="w-4 h-4" />
                         <span>
@@ -965,7 +965,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
 
               {/* EMPLOYEE PORTAL */}
               {portal === "EMPLOYEE" && (
-                <div className="space-y-4">
+                <div key={`EMP-${empMode}`} className="space-y-4 animate-stm-fade-up">
                   <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
                     <h2 className="text-lg font-extrabold tracking-tight">
                       {empMode === "LOGIN"
@@ -1052,7 +1052,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full min-h-[48px] rounded-xl bg-[#0B162C] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                        className="w-full min-h-[48px] rounded-xl bg-[#0B162C] hover:bg-slate-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
                       >
                         <span>
                           {busy
@@ -1174,7 +1174,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
               )}
 
               {syncOpen && (
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2 pt-1 animate-stm-fade-up">
                   <textarea
                     rows={2}
                     value={syncCodeInput}
