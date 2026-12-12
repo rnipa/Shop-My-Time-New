@@ -44,16 +44,18 @@ import {
 } from "lucide-react";
 import {
   addEmployeeAdminApi,
+  clearResolvedRequestsAdminApi,
   closeStaleAttendanceAdminApi,
   createWalletTxAdminApi,
   deleteAttendanceAdminApi,
   deleteEmployeeAdminApi,
+  deleteNoticeAdminApi,
+  deleteRequestAdminApi,
   exportShopBackupApi,
   exportSyncCodeApi,
   restoreShopBackupApi,
   reviewRequestAdminApi,
   sendNoticeAdminApi,
-  deleteNoticeAdminApi,
   toggleEmployeeAttendanceAdminApi,
   updateAttendanceAdminApi,
   updateEmployeeAdminApi,
@@ -86,7 +88,10 @@ import { User, onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase/firebase";
 import {
   createV3Tracker,
+  deleteV3EmployeeFromCloud,
   deleteV3NoticeFromCloud,
+  deleteV3RequestFromCloud,
+  deleteV3RequestsFromCloud,
   pushAdminSnapshotToCloud,
   startV3GoogleSignIn,
   subscribeV3ShopCloud,
@@ -543,6 +548,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [fCanCloseShop, setFCanCloseShop] = useState(false);
   const [fStatus, setFStatus] = useState<StaffStatus>("ACTIVE");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [removingEmpId, setRemovingEmpId] = useState<string | null>(null);
   const [showEmpPass, setShowEmpPass] = useState(false);
   const [syncModalCode, setSyncModalCode] = useState<string | null>(null);
 
@@ -588,6 +594,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [reportFilterAttStatus, setReportFilterAttStatus] = useState<"ALL" | AttendanceStatus>("ALL");
   const [reportFromDate, setReportFromDate] = useState<string>("");
   const [reportToDate, setReportToDate] = useState<string>("");
+  const [reportTodayOnly, setReportTodayOnly] = useState<boolean>(false);
 
   // Shifts Management Modal / Editor
   const [shiftEditor, setShiftEditor] = useState<ShiftTemplate | null>(null);
@@ -602,6 +609,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   // Requests & Notices state
   const [replyByReq, setReplyByReq] = useState<Record<string, string>>({});
+  const [reqFilter, setReqFilter] = useState<"ALL" | "PENDING" | "HANDLED">("ALL");
+  const [confirmClearRequests, setConfirmClearRequests] = useState(false);
+  const [confirmDeleteReqId, setConfirmDeleteReqId] = useState<string | null>(null);
   const [noticeTarget, setNoticeTarget] = useState("ALL");
   const [noticeCat, setNoticeCat] = useState<NoticeCategory>("MOTIVATION");
   const [noticeTitle, setNoticeTitle] = useState("");
@@ -640,6 +650,13 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const absentTodayCount = Math.max(0, activeStaff.length - presentTodayCount);
 
   const pendingRequests = useMemo(() => requests.filter((r) => r.status === "PENDING"), [requests]);
+  const handledRequests = useMemo(() => requests.filter((r) => r.status !== "PENDING"), [requests]);
+  const filteredRequests = useMemo(() => {
+    if (reqFilter === "PENDING") return pendingRequests;
+    if (reqFilter === "HANDLED") return handledRequests;
+    return requests;
+  }, [requests, pendingRequests, handledRequests, reqFilter]);
+
   const closeShopRequests = useMemo(
     () => pendingRequests.filter((r) => r.type === "CLOSE_SHOP"),
     [pendingRequests]
@@ -651,7 +668,34 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     return Array.from(set);
   }, [staffOnly]);
 
+  const todayStatsByEmp = useMemo(() => {
+    const map: Record<string, { minutes: number; sessions: number; hasLive: boolean; lateMins: number }> = {};
+    for (const emp of staffOnly) {
+      map[emp.id] = { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
+    }
+    for (const l of attendanceLogs) {
+      if (l.status === "REJECTED") continue;
+      if (getDhakaDateParts(l.checkInMs).dateStr !== todayDateStr) continue;
+      if (!map[l.employeeId]) {
+        map[l.employeeId] = { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
+      }
+      const endMs = l.checkOutMs ?? (l.status === "ACTIVE" ? nowMs : l.checkInMs);
+      const rawMins = Math.max(0, endMs - l.checkInMs) / 60000;
+      const breakApplied = l.checkOutMs ? (l.breakMinutes || 0) : 0;
+      const netMins = Math.max(0, rawMins - breakApplied);
+      map[l.employeeId].minutes += netMins;
+      map[l.employeeId].sessions += 1;
+      map[l.employeeId].lateMins += l.lateMinutes || 0;
+      if (l.status === "ACTIVE") map[l.employeeId].hasLive = true;
+    }
+    for (const id of Object.keys(map)) {
+      map[id].minutes = Math.round(map[id].minutes);
+    }
+    return map;
+  }, [staffOnly, attendanceLogs, todayDateStr, nowMs]);
+
   const totals = useMemo(() => {
+    let todayMinutes = 0;
     let totalHours = 0;
     let monthHours = 0;
     let totalEarned = 0;
@@ -662,6 +706,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     let totalNetBalance = 0;
 
     for (const emp of staffOnly) {
+      todayMinutes += todayStatsByEmp[emp.id]?.minutes ?? 0;
       const st = statsByEmployee[emp.id];
       if (!st) continue;
       totalHours += st.totalMinutes / 60;
@@ -674,6 +719,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       totalNetBalance += st.netWalletBalanceBdt;
     }
     return {
+      todayMinutes,
       totalHours: Math.round(totalHours * 10) / 10,
       monthHours: Math.round(monthHours * 10) / 10,
       totalEarned,
@@ -683,7 +729,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       totalPaid,
       totalNetBalance,
     };
-  }, [staffOnly, statsByEmployee]);
+  }, [staffOnly, statsByEmployee, todayStatsByEmp]);
 
   const filteredStaff = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
@@ -710,11 +756,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         return false;
       }
       const d = getDhakaDateParts(l.checkInMs).dateStr;
+      if (reportTodayOnly && d !== todayDateStr) return false;
       if (reportFromDate && d < reportFromDate) return false;
       if (reportToDate && d > reportToDate) return false;
       return true;
     });
-  }, [attendanceLogs, reportFilterEmpId, reportFilterAttStatus, reportFilterPos, reportFromDate, reportToDate, staffById]);
+  }, [attendanceLogs, reportFilterEmpId, reportFilterAttStatus, reportFilterPos, reportTodayOnly, todayDateStr, reportFromDate, reportToDate, staffById]);
 
   const filteredLedger = useMemo(() => {
     return walletTransactions.filter((t) => {
@@ -724,11 +771,87 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         return false;
       }
       const d = getDhakaDateParts(t.createdAt).dateStr;
+      if (reportTodayOnly && d !== todayDateStr) return false;
       if (reportFromDate && d < reportFromDate) return false;
       if (reportToDate && d > reportToDate) return false;
       return true;
     });
-  }, [walletTransactions, reportFilterEmpId, reportFilterTxType, reportFilterPos, reportFromDate, reportToDate, staffById]);
+  }, [walletTransactions, reportFilterEmpId, reportFilterTxType, reportFilterPos, reportTodayOnly, todayDateStr, reportFromDate, reportToDate, staffById]);
+
+  const handleDeleteEmployee = async (emp: TeamMember) => {
+    setBusy(true);
+    try {
+      await deleteEmployeeAdminApi(token, emp.id);
+      delete cloudTrackerRef.current.employees[emp.id];
+      if (auth.currentUser) {
+        await deleteV3EmployeeFromCloud(shop.id, emp.id);
+      }
+      setConfirmDeleteId(null);
+      setRemovingEmpId(null);
+      if (editingEmp?.id === emp.id) {
+        setEmpModalOpen(false);
+        setEditingEmp(null);
+      }
+      if (reportEmp?.id === emp.id) {
+        setReportEmp(null);
+      }
+      onToast(
+        lang === "bn"
+          ? `${emp.name}-কে কর্মী তালিকা থেকে স্থায়ীভাবে রিমুভ করা হয়েছে।`
+          : `${emp.name} permanently removed from staff list.`
+      );
+      await onRefresh();
+      void syncAdminToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to remove employee");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteRequest = async (reqId: string) => {
+    setBusy(true);
+    try {
+      await deleteRequestAdminApi(token, reqId);
+      delete cloudTrackerRef.current.requests[reqId];
+      if (auth.currentUser) {
+        await deleteV3RequestFromCloud(shop.id, reqId);
+      }
+      setConfirmDeleteReqId(null);
+      onToast(lang === "bn" ? "আবেদন তালিকা থেকে মুছে ফেলা হয়েছে।" : "Request removed from history.");
+      await onRefresh();
+      void syncAdminToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to delete request");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearHandledRequests = async () => {
+    setBusy(true);
+    try {
+      const res = await clearResolvedRequestsAdminApi(token);
+      for (const rid of res.removedIds) {
+        delete cloudTrackerRef.current.requests[rid];
+      }
+      if (auth.currentUser && res.removedIds.length > 0) {
+        await deleteV3RequestsFromCloud(shop.id, res.removedIds);
+      }
+      setConfirmClearRequests(false);
+      onToast(
+        lang === "bn"
+          ? `নিষ্পত্তিকৃত ${formatNumber(res.removedIds.length, nf)}টি আবেদন মুছে ফেলা হয়েছে।`
+          : `Cleared ${res.removedIds.length} handled request(s).`
+      );
+      await onRefresh();
+      void syncAdminToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to clear handled requests");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openAddEmployeeModal = () => {
     const firstShift = shop.shifts?.[0];
@@ -1628,12 +1751,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-1">
-                  <div className="text-xs text-slate-500">{lang === "bn" ? "মোট কর্মঘণ্টা" : "Total Working Hours"}</div>
-                  <div className="text-2xl font-extrabold font-mono-tabular">
-                    {formatNumber(totals.totalHours, nf, 1)}h
+                  <div className="text-xs text-slate-500">{lang === "bn" ? "আজকের মোট কাজ" : "Today's Team Work"}</div>
+                  <div className="text-2xl font-extrabold font-mono-tabular text-emerald-600 dark:text-[#34D399]">
+                    {formatDurationCompact(totals.todayMinutes, lang, nf)}
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    {lang === "bn" ? "এই মাসে:" : "This month:"} {formatNumber(totals.monthHours, nf, 1)}h
+                  <div className="text-[11px] text-slate-500 font-mono-tabular">
+                    {lang === "bn" ? "মাস:" : "Month:"} {formatNumber(totals.monthHours, nf, 1)}h · {lang === "bn" ? "মোট:" : "Total:"} {formatNumber(totals.totalHours, nf, 1)}h
                   </div>
                 </div>
 
@@ -1720,6 +1843,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <div className="divide-y divide-slate-200 dark:divide-slate-800">
                       {staffOnly.map((emp) => {
                         const st = statsByEmployee[emp.id];
+                        const todayEmp = todayStatsByEmp[emp.id] ?? { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
                         const activeLog = emp.isCheckedIn
                           ? attendanceLogs.find((l) => l.employeeId === emp.id && l.status === "ACTIVE")
                           : undefined;
@@ -1741,6 +1865,13 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 <span className={`text-xs font-semibold ${emp.isCheckedIn ? "text-emerald-600 dark:text-[#34D399]" : "text-slate-500"}`}>
                                   {emp.isCheckedIn ? (lang === "bn" ? "দোকানে উপস্থিত" : "In Shop") : lang === "bn" ? "চেক-আউট" : "Checked Out"}
                                 </span>
+                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-bold ${
+                                  todayEmp.minutes > 0 || todayEmp.hasLive
+                                    ? "bg-emerald-600/15 text-emerald-700 dark:text-[#34D399]"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-500"
+                                }`}>
+                                  {lang === "bn" ? "আজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
+                                </span>
                                 {isOfflineStale && activeLog && (
                                   <span className="text-[11px] font-bold text-amber-500">
                                     · {lang === "bn"
@@ -1754,7 +1885,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 <span aria-hidden="true">·</span>
                                 <span>{emp.salaryType}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>{lang === "bn" ? "কাজ:" : "Worked:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
+                                <span>{lang === "bn" ? "মোট কাজ:" : "Total:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="text-emerald-600 dark:text-[#34D399] font-semibold">
                                   {lang === "bn" ? "ব্যালেন্স:" : "Balance:"} {formatCurrencyBDT(st?.netWalletBalanceBdt ?? 0, nf, 0)}
@@ -1941,6 +2072,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <div className="divide-y divide-slate-200 dark:divide-slate-800">
                   {filteredStaff.map((emp) => {
                     const st = statsByEmployee[emp.id];
+                    const todayEmp = todayStatsByEmp[emp.id] ?? { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
                     return (
                       <div key={emp.id} className="py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                         <div className="space-y-1.5 min-w-0">
@@ -1954,6 +2086,16 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <span className={`text-xs font-semibold ${emp.status === "ACTIVE" ? "text-emerald-600 dark:text-[#34D399]" : "text-rose-500"}`}>
                               {emp.status}
                             </span>
+                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-bold ${
+                              todayEmp.hasLive
+                                ? "bg-emerald-600/20 text-emerald-700 dark:text-[#34D399]"
+                                : todayEmp.minutes > 0
+                                  ? "bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
+                                  : "bg-slate-100 dark:bg-slate-800 text-slate-500"
+                            }`}>
+                              {lang === "bn" ? "আজকের কাজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
+                              {todayEmp.hasLive ? (lang === "bn" ? " (চলছে)" : " (LIVE)") : ""}
+                            </span>
                           </div>
 
                           <div className="text-xs text-slate-500 font-mono-tabular flex flex-wrap gap-x-3 gap-y-1">
@@ -1966,6 +2108,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                               <span>{lang === "bn" ? "দৈনিক:" : "Daily:"} {formatCurrencyBDT(emp.dailySalaryBdt, nf, 0)}</span>
                             )}
                             <span>{lang === "bn" ? "ঘণ্টা:" : "Hourly:"} {formatCurrencyBDT(emp.hourlyRateBdt, nf, 0)}/hr</span>
+                            <span>{lang === "bn" ? "মোট:" : "Total:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
                             <span>{lang === "bn" ? "সাপ্তাহিক ছুটি:" : "Off:"} {weekdays[emp.weeklyHoliday ?? 5]}</span>
                           </div>
 
@@ -2042,6 +2185,36 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <UserCog className="w-3.5 h-3.5" />
                             <span>{lang === "bn" ? "এডিট" : "Edit"}</span>
                           </button>
+
+                          {removingEmpId === emp.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleDeleteEmployee(emp)}
+                                className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{lang === "bn" ? "নিশ্চিত ছাঁটাই" : "Confirm Remove"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRemovingEmpId(null)}
+                                className="min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-slate-500"
+                              >
+                                {lang === "bn" ? "না" : "Cancel"}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setRemovingEmpId(emp.id)}
+                              className="min-h-[38px] px-3 rounded-xl border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{lang === "bn" ? "রিমুভ / ছাঁটাই" : "Remove"}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2109,65 +2282,104 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               </div>
 
               {/* Filter Toolbar */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 no-print">
-                <input
-                  type="date"
-                  value={reportFromDate}
-                  onChange={(e) => setReportFromDate(e.target.value)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
-                  aria-label="From Date"
-                />
-                <input
-                  type="date"
-                  value={reportToDate}
-                  onChange={(e) => setReportToDate(e.target.value)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
-                  aria-label="To Date"
-                />
-                <select
-                  value={reportFilterEmpId}
-                  onChange={(e) => setReportFilterEmpId(e.target.value)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
-                >
-                  <option value="ALL">{lang === "bn" ? "সকল কর্মচারী" : "All Employees"}</option>
-                  {staffOnly.map((e) => (
-                    <option key={e.id} value={e.id}>{e.name}</option>
-                  ))}
-                </select>
-                <select
-                  value={reportFilterPos}
-                  onChange={(e) => setReportFilterPos(e.target.value)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
-                >
-                  <option value="ALL">{lang === "bn" ? "সকল পদবি" : "All Positions"}</option>
-                  {positions.map((p) => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-                <select
-                  value={reportFilterTxType}
-                  onChange={(e) => setReportFilterTxType(e.target.value as "ALL" | WalletTxType)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
-                >
-                  <option value="ALL">{lang === "bn" ? "সকল লেনদেন" : "All Tx Types"}</option>
-                  <option value="SALARY_PAYOUT">SALARY_PAYOUT</option>
-                  <option value="ADVANCE_SALARY">ADVANCE_SALARY</option>
-                  <option value="BONUS">BONUS</option>
-                  <option value="OVERTIME">OVERTIME</option>
-                  <option value="FINE_CUT">FINE_CUT</option>
-                  <option value="ADJUSTMENT">ADJUSTMENT</option>
-                </select>
-                <select
-                  value={reportFilterAttStatus}
-                  onChange={(e) => setReportFilterAttStatus(e.target.value as "ALL" | AttendanceStatus)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
-                >
-                  <option value="ALL">{lang === "bn" ? "সকল স্ট্যাটাস" : "All Att Status"}</option>
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="COMPLETED">COMPLETED</option>
-                  <option value="APPROVED">APPROVED</option>
-                  <option value="REJECTED">REJECTED</option>
-                </select>
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-4 space-y-2.5 no-print">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  <input
+                    type="date"
+                    value={reportFromDate}
+                    onChange={(e) => {
+                      setReportTodayOnly(false);
+                      setReportFromDate(e.target.value);
+                    }}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
+                    aria-label="From Date"
+                  />
+                  <input
+                    type="date"
+                    value={reportToDate}
+                    onChange={(e) => {
+                      setReportTodayOnly(false);
+                      setReportToDate(e.target.value);
+                    }}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
+                    aria-label="To Date"
+                  />
+                  <select
+                    value={reportFilterEmpId}
+                    onChange={(e) => setReportFilterEmpId(e.target.value)}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                  >
+                    <option value="ALL">{lang === "bn" ? "সকল কর্মচারী" : "All Employees"}</option>
+                    {staffOnly.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={reportFilterPos}
+                    onChange={(e) => setReportFilterPos(e.target.value)}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                  >
+                    <option value="ALL">{lang === "bn" ? "সকল পদবি" : "All Positions"}</option>
+                    {positions.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={reportFilterTxType}
+                    onChange={(e) => setReportFilterTxType(e.target.value as "ALL" | WalletTxType)}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                  >
+                    <option value="ALL">{lang === "bn" ? "সকল লেনদেন" : "All Tx Types"}</option>
+                    <option value="SALARY_PAYOUT">SALARY_PAYOUT</option>
+                    <option value="ADVANCE_SALARY">ADVANCE_SALARY</option>
+                    <option value="BONUS">BONUS</option>
+                    <option value="OVERTIME">OVERTIME</option>
+                    <option value="FINE_CUT">FINE_CUT</option>
+                    <option value="ADJUSTMENT">ADJUSTMENT</option>
+                  </select>
+                  <select
+                    value={reportFilterAttStatus}
+                    onChange={(e) => setReportFilterAttStatus(e.target.value as "ALL" | AttendanceStatus)}
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                  >
+                    <option value="ALL">{lang === "bn" ? "সকল স্ট্যাটাস" : "All Att Status"}</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                    <option value="APPROVED">APPROVED</option>
+                    <option value="REJECTED">REJECTED</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReportTodayOnly((v) => !v)}
+                    className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 ${
+                      reportTodayOnly
+                        ? "border-emerald-600 bg-emerald-700 text-white"
+                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{lang === "bn" ? "শুধু আজকের লগ দেখুন" : "Today Only"}</span>
+                  </button>
+                  {(reportTodayOnly || reportFromDate || reportToDate || reportFilterEmpId !== "ALL" || reportFilterPos !== "ALL" || reportFilterTxType !== "ALL" || reportFilterAttStatus !== "ALL") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportTodayOnly(false);
+                        setReportFromDate("");
+                        setReportToDate("");
+                        setReportFilterEmpId("ALL");
+                        setReportFilterPos("ALL");
+                        setReportFilterTxType("ALL");
+                        setReportFilterAttStatus("ALL");
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs text-slate-500 hover:text-rose-500"
+                    >
+                      {lang === "bn" ? "ফিল্টার রিসেট" : "Reset Filters"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {reportSubView === "SUMMARY" && (
@@ -2179,6 +2391,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                         <th className="py-2.5 pr-4">{lang === "bn" ? "কর্মচারী" : "Employee"}</th>
+                        <th className="py-2.5 px-3 text-right">{lang === "bn" ? "আজকের কাজ" : "Today"}</th>
                         <th className="py-2.5 px-3 text-right">{lang === "bn" ? "মোট সময়" : "Total Hours"}</th>
                         <th className="py-2.5 px-3 text-right">{lang === "bn" ? "উপস্থিত দিন" : "Present"}</th>
                         <th className="py-2.5 px-3 text-right">{lang === "bn" ? "আয়" : "Earned"}</th>
@@ -2195,11 +2408,15 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         .filter((e) => (reportFilterEmpId === "ALL" || e.id === reportFilterEmpId) && (reportFilterPos === "ALL" || e.position === reportFilterPos))
                         .map((emp) => {
                           const st = statsByEmployee[emp.id];
+                          const todayEmp = todayStatsByEmp[emp.id] ?? { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
                           return (
                             <tr key={emp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                               <td className="py-3 pr-4 font-sans">
                                 <div className="font-bold">{emp.employeeCode} · {emp.name}</div>
                                 <div className="text-[11px] text-slate-500">{emp.position} · {emp.salaryType}</div>
+                              </td>
+                              <td className="py-3 px-3 text-right font-bold text-emerald-600 dark:text-[#34D399]">
+                                {formatDurationCompact(todayEmp.minutes, lang, nf)}
                               </td>
                               <td className="py-3 px-3 text-right">{formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</td>
                               <td className="py-3 px-3 text-right">{formatNumber(st?.presentDaysThisMonth ?? 0, nf)}d</td>
@@ -2608,16 +2825,73 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           {tab === "REQUESTS" && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
-                <h2 className="text-base font-bold">
-                  {lang === "bn" ? "কর্মীদের আবেদন ও অনুমতি তালিকা" : "Employee Requests & Approvals"} ({requests.length})
-                </h2>
-                {requests.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold">
+                    {lang === "bn" ? "কর্মীদের আবেদন ও অনুমতি তালিকা" : "Employee Requests & Approvals"} ({requests.length})
+                  </h2>
+                  {handledRequests.length > 0 && (
+                    confirmClearRequests ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleClearHandledRequests()}
+                          className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === "bn" ? `নিশ্চিত (${formatNumber(handledRequests.length, nf)}টি)` : `Confirm (${handledRequests.length})`}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearRequests(false)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs text-slate-500"
+                        >
+                          {lang === "bn" ? "না" : "Cancel"}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearRequests(true)}
+                        className="min-h-[34px] px-3 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{lang === "bn" ? "নিষ্পত্তিকৃত সব মুছুন" : "Clear Handled"}</span>
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["ALL", lang === "bn" ? `সব (${formatNumber(requests.length, nf)})` : `All (${requests.length})`],
+                      ["PENDING", lang === "bn" ? `অপেক্ষমান (${formatNumber(pendingRequests.length, nf)})` : `Pending (${pendingRequests.length})`],
+                      ["HANDLED", lang === "bn" ? `গৃহীত/বাতিল (${formatNumber(handledRequests.length, nf)})` : `Handled (${handledRequests.length})`],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setReqFilter(k)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                        reqFilter === k
+                          ? "border-emerald-600 bg-emerald-700 text-white"
+                          : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredRequests.length === 0 ? (
                   <p className="py-10 text-center text-xs text-slate-500">
-                    {lang === "bn" ? "কোনো আবেদন নেই।" : "No requests submitted yet."}
+                    {lang === "bn" ? "কোনো আবেদন নেই।" : "No requests found in this view."}
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {requests.map((r) => (
+                    {filteredRequests.map((r) => (
                       <div key={r.id} className="py-4 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div>
@@ -2630,14 +2904,51 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             </div>
                             <div className="text-xs font-medium mt-0.5">{r.title}</div>
                           </div>
-                          <span className={`text-xs font-bold ${r.status === "APPROVED" ? "text-emerald-600 dark:text-[#34D399]" : r.status === "REJECTED" ? "text-rose-500" : "text-amber-500"}`}>
-                            {r.status}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`text-xs font-bold ${r.status === "APPROVED" ? "text-emerald-600 dark:text-[#34D399]" : r.status === "REJECTED" ? "text-rose-500" : "text-amber-500"}`}>
+                              {r.status}
+                            </span>
+                            {r.status !== "PENDING" && (
+                              confirmDeleteReqId === r.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDeleteRequest(r.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                  >
+                                    {lang === "bn" ? "নিশ্চিত মুছুন" : "Delete"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteReqId(null)}
+                                    className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] text-slate-500"
+                                  >
+                                    {lang === "bn" ? "না" : "No"}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteReqId(r.id)}
+                                  title={lang === "bn" ? "আবেদন মুছুন" : "Remove request"}
+                                  className="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )
+                            )}
+                          </div>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-400">{r.reason}</p>
+                        {r.adminReply && (
+                          <div className="text-[11px] text-emerald-700 dark:text-[#34D399]">
+                            {lang === "bn" ? "অ্যাডমিন মন্তব্য:" : "Admin Reply:"} {r.adminReply}
+                          </div>
+                        )}
                         {r.history && r.history.length > 0 && (
                           <div className="text-[11px] text-slate-500 font-mono-tabular">
-                            {r.history.map((h, i) => `${h.action} (${h.actorName})`).join(" → ")}
+                            {r.history.map((h) => `${h.action} (${h.actorName})`).join(" → ")}
                           </div>
                         )}
                         {r.status === "PENDING" && (
@@ -3248,13 +3559,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 confirmDeleteId === editingEmp.id ? (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await deleteEmployeeAdminApi(token, editingEmp.id);
-                      setEmpModalOpen(false);
-                      onToast(lang === "bn" ? "কর্মচারী মুছে ফেলা হয়েছে।" : "Employee deleted.");
-                      await onRefresh();
-                    }}
-                    className="min-h-[42px] px-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                    disabled={busy}
+                    onClick={() => void handleDeleteEmployee(editingEmp)}
+                    className="min-h-[42px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
                   >
                     {lang === "bn" ? "নিশ্চিত মুছুন" : "Confirm Delete"}
                   </button>
@@ -3264,7 +3571,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     onClick={() => setConfirmDeleteId(editingEmp.id)}
                     className="min-h-[42px] px-3 rounded-xl border border-rose-500/40 text-rose-500 text-xs font-semibold"
                   >
-                    {lang === "bn" ? "মুছুন" : "Delete"}
+                    {lang === "bn" ? "কর্মী ছাঁটাই / মুছুন" : "Remove Employee"}
                   </button>
                 )
               )}
@@ -3590,11 +3897,20 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
             {(() => {
               const st = statsByEmployee[reportEmp.id];
+              const todayEmp = todayStatsByEmp[reportEmp.id] ?? { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
               const empLogs = attendanceLogs.filter((l) => l.employeeId === reportEmp.id);
               const empTxs = walletTransactions.filter((t) => t.employeeId === reportEmp.id);
               return (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-tabular">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono-tabular">
+                    <div className="rounded-xl border border-emerald-600/40 bg-emerald-600/10 p-3">
+                      <div className="text-[11px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
+                        {lang === "bn" ? "আজকের কাজ" : "Worked Today"}
+                      </div>
+                      <div className="text-lg font-extrabold text-emerald-700 dark:text-[#34D399]">
+                        {formatDurationCompact(todayEmp.minutes, lang, nf)}
+                      </div>
+                    </div>
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                       <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "মোট কর্মসময়" : "Total Hours"}</div>
                       <div className="text-lg font-extrabold">{formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</div>

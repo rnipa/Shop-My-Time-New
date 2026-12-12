@@ -1647,6 +1647,25 @@ export const localShopEngine = {
     if (!target) {
       throw new Error("Employee not found.");
     }
+    if (target.role === "ADMIN") {
+      throw new Error("Cannot remove an Admin / Owner account.");
+    }
+    const now = Date.now();
+    for (const log of db.attendanceLogs) {
+      if (log.shopId === shopId && log.employeeId === employeeId && log.status === "ACTIVE") {
+        const outMs = Math.max(now, log.checkInMs + 1000);
+        const m = evaluateAttendanceMetrics(target, db.shops.find((s) => s.id === shopId)!, log.checkInMs, outMs);
+        log.checkOutMs = outMs;
+        log.checkOutSource = "ADMIN_OVERRIDE";
+        log.status = "COMPLETED";
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        log.adminNote = log.adminNote || "Closed upon staff removal";
+        log.updatedAt = now;
+      }
+    }
     db.users = db.users.filter((u) => !(u.id === employeeId && u.shopId === shopId));
     if (admin) {
       recordAudit(
@@ -2098,6 +2117,62 @@ export const localShopEngine = {
     db.requests = db.requests.filter((r) => r.id !== requestId);
     saveLocalDb(db);
     return { ok: true };
+  },
+
+  deleteRequestAdmin(token: string, requestId: string): { ok: boolean } {
+    const { uid, shopId } = requireLocalAdmin(token);
+    const db = loadLocalDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    const req = db.requests.find((r) => r.id === requestId && r.shopId === shopId);
+    if (!req) {
+      throw new Error("Request not found.");
+    }
+    db.requests = db.requests.filter((r) => !(r.id === requestId && r.shopId === shopId));
+    if (admin) {
+      recordAudit(
+        db,
+        {
+          action: "REQUEST_DELETED",
+          actorId: admin.id,
+          actorName: admin.name,
+          actorRole: "ADMIN",
+          targetName: req.employeeName,
+          detail: `Removed request ${req.requestCode} (${req.status})`,
+        },
+        shopId
+      );
+    }
+    saveLocalDb(db);
+    return { ok: true };
+  },
+
+  clearResolvedRequestsAdmin(token: string): { ok: boolean; removedIds: string[] } {
+    const { uid, shopId } = requireLocalAdmin(token);
+    const db = loadLocalDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    const removedIds = db.requests
+      .filter((r) => r.shopId === shopId && (r.status === "APPROVED" || r.status === "REJECTED"))
+      .map((r) => r.id);
+    if (removedIds.length === 0) {
+      return { ok: true, removedIds: [] };
+    }
+    const removeSet = new Set(removedIds);
+    db.requests = db.requests.filter((r) => !(r.shopId === shopId && removeSet.has(r.id)));
+    if (admin) {
+      recordAudit(
+        db,
+        {
+          action: "REQUESTS_CLEARED",
+          actorId: admin.id,
+          actorName: admin.name,
+          actorRole: "ADMIN",
+          detail: `Cleared ${removedIds.length} approved/rejected staff requests`,
+        },
+        shopId
+      );
+    }
+    saveLocalDb(db);
+    return { ok: true, removedIds };
   },
 
   exportSyncCode(token: string): { code: string; shopName: string; userCount: number } {
@@ -2826,6 +2901,7 @@ export const localShopEngine = {
     shopId: string;
     shopPatch?: Partial<ShopProfile>;
     employees?: TeamMember[];
+    removeEmployeeIds?: string[];
     notices?: ShopNotice[];
     requests?: TeamStaffRequest[];
     attendanceLogs?: TeamAttendanceLog[];
@@ -2849,6 +2925,17 @@ export const localShopEngine = {
           db.shops[idx] = { ...current, ...input.shopPatch, id: shopId };
           changed = true;
         }
+      }
+    }
+
+    if (Array.isArray(input.removeEmployeeIds) && input.removeEmployeeIds.length > 0) {
+      const rmSet = new Set(input.removeEmployeeIds);
+      const before = db.users.length;
+      db.users = db.users.filter(
+        (u) => !(u.shopId === shopId && u.role === "EMPLOYEE" && rmSet.has(u.id))
+      );
+      if (db.users.length !== before) {
+        changed = true;
       }
     }
 

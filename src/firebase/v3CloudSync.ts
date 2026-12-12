@@ -338,6 +338,68 @@ export async function deleteV3NoticeFromCloud(
   }
 }
 
+export async function deleteV3EmployeeFromCloud(
+  shopId: string,
+  employeeId: string
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const sid = cleanId(shopId);
+  const eid = cleanId(employeeId);
+  await enqueueShopPush(sid, async () => {
+    try {
+      await runFs(
+        OperationType.DELETE,
+        `v3Shops/${sid}/employees/${eid}`,
+        () => deleteDoc(doc(db, "v3Shops", sid, "employees", eid))
+      );
+    } catch (err) {
+      console.error("Failed to delete employee from cloud:", err);
+    }
+  });
+}
+
+export async function deleteV3RequestFromCloud(
+  shopId: string,
+  requestId: string
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const sid = cleanId(shopId);
+  const rid = cleanId(requestId);
+  await enqueueShopPush(sid, async () => {
+    try {
+      await runFs(
+        OperationType.DELETE,
+        `v3Shops/${sid}/requests/${rid}`,
+        () => deleteDoc(doc(db, "v3Shops", sid, "requests", rid))
+      );
+    } catch (err) {
+      console.error("Failed to delete request from cloud:", err);
+    }
+  });
+}
+
+export async function deleteV3RequestsFromCloud(
+  shopId: string,
+  requestIds: string[]
+): Promise<void> {
+  if (!auth.currentUser || requestIds.length === 0) return;
+  const sid = cleanId(shopId);
+  await enqueueShopPush(sid, async () => {
+    for (const rawId of requestIds) {
+      const rid = cleanId(rawId);
+      try {
+        await runFs(
+          OperationType.DELETE,
+          `v3Shops/${sid}/requests/${rid}`,
+          () => deleteDoc(doc(db, "v3Shops", sid, "requests", rid))
+        );
+      } catch (err) {
+        console.error("Failed to delete request from cloud:", err);
+      }
+    }
+  });
+}
+
 export async function pushAdminSnapshotToCloud(
   authUser: User,
   snapshot: WorkspaceSnapshot,
@@ -423,7 +485,8 @@ async function pushAdminSnapshotToCloudImpl(
     );
   }
 
-  // Push employees
+  // Push employees & prune employees that were removed locally by Admin
+  const activeEmpIds = new Set(snapshot.employees.map((e) => cleanId(e.id)));
   for (const emp of snapshot.employees) {
     const eid = cleanId(emp.id);
     if (tracker.employees[eid] === emp.updatedAt) continue;
@@ -443,6 +506,21 @@ async function pushAdminSnapshotToCloudImpl(
       );
     }
     tracker.employees[eid] = Math.max(emp.updatedAt, remoteUpdatedAt);
+  }
+  try {
+    const remoteEmps = await getDocs(query(collection(db, "v3Shops", shopId, "employees"), limit(100)));
+    for (const d of remoteEmps.docs) {
+      if (!activeEmpIds.has(d.id) && d.data().role !== "ADMIN") {
+        await runFs(
+          OperationType.DELETE,
+          `v3Shops/${shopId}/employees/${d.id}`,
+          () => deleteDoc(d.ref)
+        );
+        delete tracker.employees[d.id];
+      }
+    }
+  } catch {
+    // ignore
   }
 
   // Push notices (new ones; explicit deletion uses deleteV3NoticeFromCloud)
@@ -667,7 +745,7 @@ async function pushEmployeeActionToCloudImpl(
     const rRef = doc(db, "v3Shops", shopId, "requests", rid);
     const existing = await runFs(OperationType.GET, reqPath, () => getDoc(rRef));
     const remoteUpd = existing.exists() ? Number(existing.data().updatedAtMs) || 0 : 0;
-    if (!existing.exists()) {
+    if (!existing.exists() && req.status === "PENDING") {
       await runFs(OperationType.CREATE, reqPath, () => setDoc(rRef, buildRequestPayload(req)));
     }
     tracker.requests[rid] = Math.max(req.updatedAt, remoteUpd);
@@ -771,11 +849,14 @@ export function subscribeV3ShopCloud(params: {
 
   // 2. Employees
   if (params.isAdmin) {
+    const seenRemoteEmpIds = new Set<string>();
     unsubs.push(
       onSnapshot(
         query(collection(db, "v3Shops", shopId, "employees"), limit(100)),
         (snap) => {
+          const currentIds = new Set<string>();
           const list: TeamMember[] = snap.docs.map((docSnap) => {
+            currentIds.add(docSnap.id);
             const d = docSnap.data();
             const updatedAt = Number(d.updatedAtMs) || Date.now();
             params.tracker.employees[docSnap.id] = Math.max(
@@ -813,7 +894,22 @@ export function subscribeV3ShopCloud(params: {
               updatedAt,
             };
           });
-          if (localShopEngine.mergeCloudShopSnapshot({ shopId, employees: list })) {
+          const removedIds: string[] = [];
+          seenRemoteEmpIds.forEach((prevId) => {
+            if (!currentIds.has(prevId)) {
+              removedIds.push(prevId);
+              delete params.tracker.employees[prevId];
+            }
+          });
+          seenRemoteEmpIds.clear();
+          currentIds.forEach((id) => seenRemoteEmpIds.add(id));
+          if (
+            localShopEngine.mergeCloudShopSnapshot({
+              shopId,
+              employees: list,
+              removeEmployeeIds: removedIds.length > 0 ? removedIds : undefined,
+            })
+          ) {
             params.onMerged();
           }
         },

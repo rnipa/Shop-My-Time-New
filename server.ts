@@ -940,9 +940,32 @@ async function startServer() {
     const db = loadDb();
     const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
     const target = db.users.find((u) => u.id === targetId && u.shopId === shopId);
+    const shop = db.shops.find((s) => s.id === shopId);
     if (!target) {
       res.status(404).json({ error: "Employee not found." });
       return;
+    }
+    if (target.role === "ADMIN") {
+      res.status(400).json({ error: "Cannot remove an Admin / Owner account." });
+      return;
+    }
+    const now = Date.now();
+    for (const log of db.attendanceLogs) {
+      if (log.shopId === shopId && log.employeeId === targetId && log.status === "ACTIVE") {
+        const outMs = Math.max(now, log.checkInMs + 1000);
+        if (shop) {
+          const m = evaluateAttendanceMetrics(target, shop, log.checkInMs, outMs);
+          log.breakMinutes = m.breakMinutes;
+          log.lateMinutes = m.lateMinutes;
+          log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+          log.overtimeMinutes = m.overtimeMinutes;
+        }
+        log.checkOutMs = outMs;
+        log.checkOutSource = "ADMIN_OVERRIDE";
+        log.status = "COMPLETED";
+        log.adminNote = log.adminNote || "Closed upon staff removal";
+        log.updatedAt = now;
+      }
     }
     db.users = db.users.filter((u) => !(u.id === targetId && u.shopId === shopId));
     if (admin) {
@@ -1355,6 +1378,65 @@ async function startServer() {
     );
     saveDb(db);
     res.json({ request: staffReq });
+  });
+
+  app.delete("/api/v2/admin/requests/:id", requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const reqId = req.params.id;
+    const db = loadDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    const stReq = db.requests.find((r) => r.id === reqId && r.shopId === shopId);
+    if (!stReq) {
+      res.status(404).json({ error: "Request not found." });
+      return;
+    }
+    db.requests = db.requests.filter((r) => !(r.id === reqId && r.shopId === shopId));
+    if (admin) {
+      recordAudit(
+        db,
+        {
+          action: "REQUEST_DELETED",
+          actorId: admin.id,
+          actorName: admin.name,
+          actorRole: "ADMIN",
+          targetName: stReq.employeeName,
+          detail: `Removed request ${stReq.requestCode} (${stReq.status})`,
+        },
+        shopId
+      );
+    }
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/v2/admin/requests/clear-resolved", requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const db = loadDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    const removedIds = db.requests
+      .filter((r) => r.shopId === shopId && (r.status === "APPROVED" || r.status === "REJECTED"))
+      .map((r) => r.id);
+    if (removedIds.length === 0) {
+      res.json({ ok: true, removedIds: [] });
+      return;
+    }
+    const removeSet = new Set(removedIds);
+    db.requests = db.requests.filter((r) => !(r.shopId === shopId && removeSet.has(r.id)));
+    if (admin) {
+      recordAudit(
+        db,
+        {
+          action: "REQUESTS_CLEARED",
+          actorId: admin.id,
+          actorName: admin.name,
+          actorRole: "ADMIN",
+          detail: `Cleared ${removedIds.length} approved/rejected staff requests`,
+        },
+        shopId
+      );
+    }
+    saveDb(db);
+    res.json({ ok: true, removedIds });
   });
 
   app.post("/api/v2/admin/notices", requireAuth, requireAdmin, (req: AuthedRequest, res) => {

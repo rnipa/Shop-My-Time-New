@@ -394,6 +394,28 @@ export async function reviewRequestAdminApi(
   });
 }
 
+export async function deleteRequestAdminApi(token: string, requestId: string): Promise<void> {
+  await apiFetch(`/api/v2/admin/requests/${encodeURIComponent(requestId)}`, {
+    method: "DELETE",
+    token,
+    localFallback: isLocalEngineToken(token)
+      ? () => localShopEngine.deleteRequestAdmin(token, requestId)
+      : undefined,
+  });
+}
+
+export async function clearResolvedRequestsAdminApi(
+  token: string
+): Promise<{ ok: boolean; removedIds: string[] }> {
+  return apiFetch("/api/v2/admin/requests/clear-resolved", {
+    method: "POST",
+    token,
+    localFallback: isLocalEngineToken(token)
+      ? () => localShopEngine.clearResolvedRequestsAdmin(token)
+      : undefined,
+  });
+}
+
 export async function sendNoticeAdminApi(
   token: string,
   input: {

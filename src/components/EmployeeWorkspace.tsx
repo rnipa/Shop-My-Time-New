@@ -555,14 +555,44 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     [attendanceLogs]
   );
 
+  const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
+
   const todayCheckInLog = useMemo(() => {
-    const todayStr = getDhakaDateParts(nowMs).dateStr;
     return (
-      attendanceLogs.find((l) => getDhakaDateParts(l.checkInMs).dateStr === todayStr) ?? null
+      attendanceLogs.find((l) => getDhakaDateParts(l.checkInMs).dateStr === todayDhakaDate) ?? null
     );
-  }, [attendanceLogs, nowMs]);
+  }, [attendanceLogs, todayDhakaDate]);
 
   const liveExtraMs = activeSession ? Math.max(0, nowMs - activeSession.checkInMs) : 0;
+
+  const todayStats = useMemo(() => {
+    let totalMs = 0;
+    let completedMs = 0;
+    let sessionCount = 0;
+    let lateMinutes = 0;
+    for (const l of attendanceLogs) {
+      if (l.status === "REJECTED") continue;
+      if (getDhakaDateParts(l.checkInMs).dateStr !== todayDhakaDate) continue;
+      sessionCount += 1;
+      lateMinutes += l.lateMinutes || 0;
+      const endMs = l.checkOutMs ?? (l.status === "ACTIVE" ? nowMs : l.checkInMs);
+      const rawMs = Math.max(0, endMs - l.checkInMs);
+      const breakMs = l.checkOutMs ? (l.breakMinutes || 0) * 60_000 : 0;
+      const netMs = Math.max(0, rawMs - breakMs);
+      totalMs += netMs;
+      if (l.status !== "ACTIVE") {
+        completedMs += netMs;
+      }
+    }
+    const totalMinutes = Math.round(totalMs / 60000);
+    return {
+      totalMs,
+      completedMs,
+      totalMinutes,
+      sessionCount,
+      lateMinutes,
+    };
+  }, [attendanceLogs, todayDhakaDate, nowMs]);
 
   const motivationalPool = useMemo(() => {
     const base = lang === "bn" ? MOTIVATIONAL_QUOTES_BN : MOTIVATIONAL_QUOTES_EN;
@@ -581,15 +611,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
   const currentMotivation = motivationalPool[quoteOffset % motivationalPool.length] || "";
 
-  const dailyTargetMins = (currentUser.workingHours || 10) * 60;
-  const todayPct = Math.min(100, Math.round(((stats?.todayMinutes ?? 0) / dailyTargetMins) * 100));
+  const dailyTargetMins = Math.max(60, (currentUser.workingHours || 10) * 60);
+  const todayTotalMinutes = Math.max(todayStats.totalMinutes, stats?.todayMinutes ?? 0);
+  const remainingTodayMins = Math.max(0, dailyTargetMins - todayTotalMinutes);
+  const todayPct = Math.min(100, Math.round((todayTotalMinutes / dailyTargetMins) * 100));
 
   const gpsStatusRef = useRef(gpsStatus);
   gpsStatusRef.current = gpsStatus;
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-
-  const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
   const latestNonRejectedLog = useMemo(() => {
     return (
       attendanceLogs
@@ -1519,16 +1549,33 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <div>
                 <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
                   <Clock className="w-4 h-4" />
-                  <span>{lang === "bn" ? "আজকের উপস্থিতি ও মোট কর্মঘণ্টা" : "Today's Attendance & Live Timer"}</span>
+                  <span>{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Total Work Time"}</span>
                 </div>
-                <div className="text-3xl font-extrabold font-mono-tabular mt-1.5">
-                  {activeSession
-                    ? formatElapsedTimer(liveExtraMs, nf)
-                    : formatDurationCompact(stats?.todayMinutes ?? 0, lang, nf)}
+                <div className="text-3xl font-extrabold font-mono-tabular mt-1.5 flex items-baseline gap-2.5">
+                  <span>
+                    {activeSession
+                      ? formatElapsedTimer(todayStats.totalMs > 0 ? todayStats.totalMs : liveExtraMs, nf)
+                      : formatDurationCompact(todayTotalMinutes, lang, nf)}
+                  </span>
+                  {activeSession && (
+                    <span className="text-xs font-bold text-emerald-600 dark:text-[#34D399]">
+                      {lang === "bn" ? "● লাইভ" : "● LIVE"}
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-slate-500 font-mono-tabular mt-1">
-                  {lang === "bn" ? "মাস:" : "Month:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
-                  {lang === "bn" ? "সর্বমোট:" : "Total:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+                  {activeSession && todayStats.completedMs > 0 ? (
+                    <span>
+                      {lang === "bn" ? "চলমান শিফট:" : "Current Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
+                      {lang === "bn" ? "আগের কাজ:" : "Earlier:"}{" "}
+                      {formatDurationCompact(Math.round(todayStats.completedMs / 60000), lang, nf)}
+                    </span>
+                  ) : (
+                    <span>
+                      {lang === "bn" ? "মাস:" : "Month:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
+                      {lang === "bn" ? "সর্বমোট:" : "Total:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1549,6 +1596,49 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             {/* Daily progress bar */}
             <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
               <div className="h-full bg-emerald-600 transition-all" style={{ width: `${todayPct}%` }} />
+            </div>
+
+            {/* Dedicated Today Work Breakdown Row */}
+            <div className="grid grid-cols-3 gap-2 font-mono-tabular">
+              <div className="rounded-xl border border-emerald-600/30 bg-emerald-600/10 p-2.5">
+                <div className="text-[10px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
+                  {lang === "bn" ? "আজকের মোট কাজ" : "Worked Today"}
+                </div>
+                <div className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-[#34D399] mt-0.5">
+                  {formatDurationCompact(todayTotalMinutes, lang, nf)}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sessions"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+                <div className="text-[10px] font-sans text-slate-500">
+                  {lang === "bn" ? "আজকের লক্ষ্য" : "Daily Target"}
+                </div>
+                <div className="text-xs sm:text-sm font-bold mt-0.5">
+                  {remainingTodayMins === 0
+                    ? lang === "bn"
+                      ? "লক্ষ্য পূর্ণ!"
+                      : "Goal Met!"
+                    : lang === "bn"
+                      ? `বাকি ${formatDurationCompact(remainingTodayMins, lang, nf)}`
+                      : `${formatDurationCompact(remainingTodayMins, lang, nf)} left`}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {formatNumber(todayPct, nf)}% · {formatNumber(currentUser.workingHours, nf)}h
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+                <div className="text-[10px] font-sans text-slate-500">
+                  {lang === "bn" ? "মাস / সর্বমোট" : "Month / Total"}
+                </div>
+                <div className="text-xs sm:text-sm font-bold mt-0.5 truncate">
+                  {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">
+                  {lang === "bn" ? "মোট:" : "All:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+                </div>
+              </div>
             </div>
 
             {/* Weekly 7-Day Attendance Strip */}
@@ -1835,11 +1925,47 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">
-                {lang === "bn" ? "আমার উপস্থিতি ও কাজের সময়ের ইতিহাস" : "My Attendance History (Read-Only)"}
+                {lang === "bn" ? "আজকের দিনের কাজ ও উপস্থিতি ইতিহাস" : "Today's Work & Attendance History"}
               </h2>
               <span className="text-xs font-mono-tabular text-slate-500">
                 {formatNumber(attendanceLogs.length, nf)} {lang === "bn" ? "টি সেশন" : "sessions"}
               </span>
+            </div>
+
+            {/* Dedicated Today Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-tabular">
+              <div className="rounded-xl border border-emerald-600/35 bg-emerald-600/10 p-3">
+                <div className="text-[11px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
+                  {lang === "bn" ? "আজকের মোট কাজ" : "Worked Today"}
+                </div>
+                <div className="text-lg font-extrabold text-emerald-700 dark:text-[#34D399]">
+                  {formatDurationCompact(todayTotalMinutes, lang, nf)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+                <div className="text-[11px] font-sans text-slate-500">
+                  {lang === "bn" ? "আজকের সেশন" : "Today's Sessions"}
+                </div>
+                <div className="text-lg font-extrabold">
+                  {formatNumber(todayStats.sessionCount, nf)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+                <div className="text-[11px] font-sans text-slate-500">
+                  {lang === "bn" ? "আজকের আয়" : "Today Earnings"}
+                </div>
+                <div className="text-lg font-extrabold text-emerald-600 dark:text-[#34D399]">
+                  {formatCurrencyBDT(stats?.todayEarningsBdt ?? 0, nf, 0)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+                <div className="text-[11px] font-sans text-slate-500">
+                  {lang === "bn" ? "লক্ষ্য অগ্রগতি" : "Daily Goal"}
+                </div>
+                <div className="text-lg font-extrabold">
+                  {formatNumber(todayPct, nf)}%
+                </div>
+              </div>
             </div>
 
             {attendanceLogs.length === 0 ? (
@@ -1849,13 +1975,22 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
                 {attendanceLogs.map((l) => {
-                  const mins = Math.round(((l.checkOutMs ?? nowMs) - l.checkInMs) / 60000);
+                  const dateStr = getDhakaDateParts(l.checkInMs).dateStr;
+                  const isToday = dateStr === todayDhakaDate;
+                  const mins = Math.max(0, Math.round((((l.checkOutMs ?? nowMs) - l.checkInMs) / 60000) - (l.checkOutMs ? (l.breakMinutes || 0) : 0)));
                   return (
                     <div key={l.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                       <div>
-                        <div className="font-mono-tabular font-semibold">
-                          {formatDateDhaka(getDhakaDateParts(l.checkInMs).dateStr, lang, nf)} · {formatTimeDhaka(l.checkInMs, lang, nf)} →{" "}
-                          {l.checkOutMs ? formatTimeDhaka(l.checkOutMs, lang, nf) : "LIVE"}
+                        <div className="font-mono-tabular font-semibold flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {formatDateDhaka(dateStr, lang, nf)} · {formatTimeDhaka(l.checkInMs, lang, nf)} →{" "}
+                            {l.checkOutMs ? formatTimeDhaka(l.checkOutMs, lang, nf) : "LIVE"}
+                          </span>
+                          {isToday && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-[#34D399] font-sans text-[10px] font-bold">
+                              {lang === "bn" ? "আজ" : "TODAY"}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {l.source} · {l.status}
