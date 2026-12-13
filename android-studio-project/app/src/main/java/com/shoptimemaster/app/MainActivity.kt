@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -17,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -31,6 +33,23 @@ class MainActivity : ComponentActivity() {
     private var assetServer: LoopbackAssetServer? = null
     private var pendingGoogleTokensJson: String = ""
     private var pageFinished = false
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val req = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (req != null) {
+            val granted = grants[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                req.grant(req.resources)
+            } else {
+                req.deny()
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +114,28 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     callback?.invoke(origin ?: "", true, false)
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    runOnUiThread {
+                        val needsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                        if (!needsCamera) {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+                        val hasCam = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasCam) {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                        } else {
+                            pendingWebPermissionRequest?.deny()
+                            pendingWebPermissionRequest = request
+                            cameraPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                        }
+                    }
                 }
             }
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   Bell,
+  Camera,
   ChevronRight,
   Clock,
   Cloud,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Store,
   Sun,
@@ -77,6 +79,7 @@ import {
 } from "./NotificationCenterModal";
 import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
 import { KamlaWorkerScene } from "./KamlaWorkerScene";
+import { LiveFaceVerifyModal } from "./LiveFaceVerifyModal";
 import {
   checkClockIntegrity,
   isNativeLocationEnabled,
@@ -174,6 +177,27 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const lastValidGpsAtRef = useRef<number>(Date.now());
   const gpsDisabledSinceRef = useRef<number | null>(null);
   const antiCheatCheckoutLockRef = useRef<boolean>(false);
+
+  // 3-Hour Continuous Inactivity & Live Face Verification Guard
+  const INACTIVITY_LIMIT_MS = 3 * 60 * 60 * 1000;
+  const PRESENCE_GRACE_SEC = 300;
+  const lastActivityStorageKey = `stm_last_activity_${shop.id}_${currentUser.id}`;
+  const [lastActivityAtMs, setLastActivityAtMs] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(`stm_last_activity_${shop.id}_${currentUser.id}`) || 0);
+      return Number.isFinite(raw) && raw > 0 ? raw : Date.now();
+    } catch {
+      return Date.now();
+    }
+  });
+  const lastActivityAtRef = useRef<number>(lastActivityAtMs);
+  lastActivityAtRef.current = lastActivityAtMs;
+  const [presenceChallenge, setPresenceChallenge] = useState<{
+    triggeredAtMs: number;
+    remainingSec: number;
+  } | null>(null);
+  const [manualFaceModalOpen, setManualFaceModalOpen] = useState(false);
+  const presenceCheckoutLockRef = useRef<boolean>(false);
   const manualOutStorageKey = `stm_manual_out_pause_${shop.id}_${currentUser.id}`;
   const manualOutResumeKey = `stm_manual_out_resumed_${shop.id}_${currentUser.id}`;
   const [manualOutResumedAtMs, setManualOutResumedAtMs] = useState<number>(() => {
@@ -597,11 +621,16 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
   const todayDhakaDate = getDhakaDateParts(nowMs).dateStr;
 
-  // Anti-cheat: Immediately freeze live elapsed clock if GPS is turned off or tampered during active shift
-  const effectiveNowMs =
+  // Anti-cheat: Immediately freeze live elapsed clock if GPS is turned off/tampered OR 3h presence check is pending
+  const freezeAnchorMs =
     activeSession && gpsLostAlert
-      ? Math.max(activeSession.checkInMs, Math.min(nowMs, lastValidGpsAtRef.current))
-      : nowMs;
+      ? Math.min(nowMs, lastValidGpsAtRef.current)
+      : activeSession && presenceChallenge
+        ? Math.min(nowMs, presenceChallenge.triggeredAtMs)
+        : nowMs;
+  const effectiveNowMs = activeSession
+    ? Math.max(activeSession.checkInMs, freezeAnchorMs)
+    : nowMs;
 
   const todayCheckInLog = useMemo(() => {
     return (
@@ -1190,6 +1219,136 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     return () => window.clearInterval(timer);
   }, [activeSession?.id, lang, triggerAntiCheatAutoCheckout]);
 
+  // 3-Hour Continuous Inactivity Tracker & Live Face Presence Challenge
+  useEffect(() => {
+    if (!activeSession) {
+      setPresenceChallenge(null);
+      presenceCheckoutLockRef.current = false;
+      return;
+    }
+    presenceCheckoutLockRef.current = false;
+    if (lastActivityAtRef.current < activeSession.checkInMs) {
+      const resetTs = Math.max(Date.now(), activeSession.checkInMs);
+      lastActivityAtRef.current = resetTs;
+      setLastActivityAtMs(resetTs);
+      try {
+        localStorage.setItem(lastActivityStorageKey, String(resetTs));
+      } catch {
+        // ignore
+      }
+    }
+  }, [activeSession?.id, activeSession?.checkInMs, lastActivityStorageKey]);
+
+  useEffect(() => {
+    if (!activeSession || presenceChallenge) return;
+
+    const markActive = () => {
+      const now = Date.now();
+      if (now - lastActivityAtRef.current < 15_000) return;
+      lastActivityAtRef.current = now;
+      setLastActivityAtMs(now);
+      try {
+        localStorage.setItem(lastActivityStorageKey, String(now));
+      } catch {
+        // ignore
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        markActive();
+      }
+    };
+
+    window.addEventListener("pointerdown", markActive, { passive: true });
+    window.addEventListener("keydown", markActive, { passive: true });
+    window.addEventListener("touchstart", markActive, { passive: true });
+    window.addEventListener("scroll", markActive, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.removeEventListener("pointerdown", markActive);
+      window.removeEventListener("keydown", markActive);
+      window.removeEventListener("touchstart", markActive);
+      window.removeEventListener("scroll", markActive);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [activeSession?.id, presenceChallenge, lastActivityStorageKey]);
+
+  useEffect(() => {
+    if (!activeSession) return;
+    const checkInactivity = () => {
+      const cur = activeSessionRef.current;
+      if (!cur) return;
+      const now = Date.now();
+      const baseline = Math.max(cur.checkInMs, lastActivityAtRef.current);
+      if (!presenceChallenge) {
+        if (now - baseline >= INACTIVITY_LIMIT_MS) {
+          setPresenceChallenge({ triggeredAtMs: now, remainingSec: PRESENCE_GRACE_SEC });
+          void triggerSystemNotification({
+            title:
+              lang === "bn"
+                ? `📸 লাইভ ফেস ভেরিফিকেশন প্রয়োজন — ${shop.name}`
+                : `📸 Live Face Verification Needed — ${shop.name}`,
+            body:
+              lang === "bn"
+                ? "একটানা ৩ ঘণ্টা কোনো সক্রিয়তা না থাকায় টাইমার থামানো হয়েছে। ৫ মিনিটের মধ্যে লাইভ ফেস যাচাই করুন।"
+                : "No activity for 3 continuous hours. Verify your live face & shop GPS within 5 minutes.",
+            type: "SYSTEM",
+            severity: "urgent",
+            requireInteraction: true,
+            force: true,
+          });
+        }
+        return;
+      }
+
+      const elapsedGrace = Math.floor((now - presenceChallenge.triggeredAtMs) / 1000);
+      const remaining = Math.max(0, PRESENCE_GRACE_SEC - elapsedGrace);
+      setPresenceChallenge((prev) => (prev ? { ...prev, remainingSec: remaining } : null));
+
+      if (remaining <= 0 && !presenceCheckoutLockRef.current) {
+        presenceCheckoutLockRef.current = true;
+        const freezeCap = Math.max(cur.checkInMs + 1000, baseline);
+        void employeeAutoAttendanceApi(token, {
+          action: "AUTO_CHECKOUT",
+          reason: "INACTIVITY_TIMEOUT",
+          latitude: 0,
+          longitude: 0,
+          accuracy: 0,
+          eventTimestampMs: freezeCap,
+        })
+          .then(async () => {
+            setPresenceChallenge(null);
+            onToast(
+              lang === "bn"
+                ? "৩ ঘণ্টা নিষ্ক্রিয়তা ও ফেস যাচাই না করায় শিফট অটো চেক-আউট হয়েছে।"
+                : "Auto checked out after 3h inactivity without face verification."
+            );
+            await onRefresh();
+            void syncToCloudNow().catch(() => undefined);
+          })
+          .catch(() => {
+            presenceCheckoutLockRef.current = false;
+          });
+      }
+    };
+
+    const timer = window.setInterval(checkInactivity, 3000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeSession?.id,
+    presenceChallenge,
+    INACTIVITY_LIMIT_MS,
+    PRESENCE_GRACE_SEC,
+    lang,
+    shop.name,
+    token,
+    onToast,
+    onRefresh,
+    syncToCloudNow,
+  ]);
+
   // Native Foreground Service sync + 90s verified GPS heartbeat + minimize/resume protection
   const drainNativeEvents = useCallback(async () => {
     const events = consumeNativeBackgroundEvents();
@@ -1471,9 +1630,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       if (res.isCheckedIn) {
         const ts = Date.now();
         lastValidGpsAtRef.current = ts;
+        lastActivityAtRef.current = ts;
+        setLastActivityAtMs(ts);
+        setPresenceChallenge(null);
         try {
           localStorage.removeItem(manualOutStorageKey);
           localStorage.setItem(manualOutResumeKey, String(ts));
+          localStorage.setItem(lastActivityStorageKey, String(ts));
         } catch {
           // ignore
         }
@@ -1705,72 +1868,210 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       </header>
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6 pb-20">
-        {!firebaseUser ? (
-          <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* URGENT ANTI-CHEAT / 3H INACTIVITY FREEZE ALERTS (ONLY WHEN ACTIVE SHIFT IS FROZEN) */}
+        {gpsLostAlert && activeSession && (
+          <section className="rounded-2xl border-2 border-rose-500 bg-rose-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-              <div className="text-xs space-y-0.5">
-                <div className="font-bold text-amber-600 dark:text-amber-400">
-                  {lang === "bn"
-                    ? "লাইভ ক্লাউড সিঙ্ক বন্ধ আছে — অন্য ফোন থেকে নোটিশ/আবেদন পাওয়া যাচ্ছে না"
-                    : "Live Cloud Sync is OFF — Cross-phone notices & alerts paused"}
+              <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-xs">
+                <div className="font-extrabold text-rose-500">
+                  {lang === "bn" ? "শিফট টাইমার স্থগিত (অ্যান্টি-চিট সুরক্ষা)" : "Shift Timer Frozen (Anti-Cheat Guard)"}
                 </div>
-                <p className="text-slate-600 dark:text-slate-300">
+                <p className="text-slate-800 dark:text-slate-100 font-medium">{gpsLostAlert.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void runGpsCheck()}
+              className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0"
+            >
+              {lang === "bn" ? "এখনই GPS যাচাই করুন" : "Verify GPS Now"}
+            </button>
+          </section>
+        )}
+
+        {presenceChallenge && activeSession && (
+          <section className="rounded-2xl border-2 border-amber-500 bg-amber-500/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Camera className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-xs">
+                <div className="font-extrabold text-amber-600 dark:text-amber-400">
                   {lang === "bn"
-                    ? "মালিকের পাঠানো নোটিশ, বেতন আপডেট এবং অনুমোদন সাথে সাথে পেতে নিচের বাটনে ট্যাপ করে একবার Google লাইভ সিঙ্ক চালু করুন।"
-                    : "Tap the button to connect Google Live Sync once so Owner notices and approvals appear immediately on this phone."}
+                    ? `৩ ঘণ্টা নিষ্ক্রিয়তা — লাইভ ফেস যাচাই করুন (${formatNumber(Math.floor(presenceChallenge.remainingSec / 60), nf)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`
+                    : `3h Inactivity Guard — Verify Live Face (${Math.floor(presenceChallenge.remainingSec / 60)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`}
+                </div>
+                <p className="text-slate-800 dark:text-slate-100 font-medium">
+                  {lang === "bn"
+                    ? "একটানা ৩ ঘণ্টা কোনো নড়াচড়া বা অ্যাপ সক্রিয়তা না থাকায় টাইমার থামানো হয়েছে। সময় শেষ হওয়ার আগেই লাইভ ফেস ও লোকেশন যাচাই করুন।"
+                    : "Timer is paused after 3 continuous hours without activity. Complete Live Face & Shop GPS check before time runs out."}
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={handleConnectGoogleSync}
-              className="min-h-[40px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shrink-0"
+              onClick={() => setManualFaceModalOpen(true)}
+              className="min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
             >
-              {lang === "bn" ? "লাইভ সিঙ্ক চালু করুন" : "Enable Live Sync"}
+              <Camera className="w-4 h-4" />
+              <span>{lang === "bn" ? "এখনই লাইভ ফেস যাচাই করুন" : "Verify Face Now"}</span>
             </button>
           </section>
-        ) : cloudSyncStatus === "ERROR" ? (
-          <section className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-              <div className="text-xs space-y-0.5">
-                <div className="font-bold text-rose-500">
-                  {lang === "bn"
-                    ? "লাইভ সিঙ্ক সংযুক্ত হতে পারেনি"
-                    : "Live Cloud Sync Connection Issue"}
-                  {firebaseUser.email ? ` (${firebaseUser.email})` : ""}
-                </div>
-                <p className="text-slate-600 dark:text-slate-300">
-                  {cloudSyncError.includes("Owner has not enabled") || cloudSyncError.toLowerCase().includes("missing or insufficient permissions")
-                    ? lang === "bn"
-                      ? "মালিকের ফোনে এখনো 'লাইভ সিঙ্ক (Google)' চালু হয়নি বা দোকানটি সিঙ্ক হয়নি। মালিকের অ্যাপে লাইভ সিঙ্ক অন করার সাথে সাথে এটি ঠিক হয়ে যাবে।"
-                      : "Owner has not enabled Google Live Sync on their shop yet. Once Owner enables Live Sync, this phone will connect automatically."
-                    : cloudSyncError}
-                </p>
+        )}
+
+        {/* #1 TOP: CHARACTER ANIMATION & TODAY'S WORK TIMER */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-4 animate-stm-fade-up transition-colors hover:border-emerald-600/35">
+          {/* Funny Animated Bangladeshi Lungi-Clad Worker / Kamla Scene (Top Visual) */}
+          <KamlaWorkerScene
+            isWorking={Boolean(activeSession)}
+            isFrozen={Boolean((gpsLostAlert || presenceChallenge) && activeSession)}
+            lang={lang}
+          />
+
+          <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
+            <div className="space-y-2 min-w-0">
+              <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
+                <Clock className="w-4 h-4" />
+                <span>{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Total Work Time"}</span>
+                {activeSession && (
+                  <span className="ml-1 text-[11px] font-bold text-emerald-600 dark:text-[#34D399]">
+                    {gpsLostAlert || presenceChallenge
+                      ? lang === "bn"
+                        ? "· স্থগিত"
+                        : "· PAUSED"
+                      : lang === "bn"
+                        ? "· লাইভ"
+                        : "· LIVE"}
+                  </span>
+                )}
+              </div>
+
+              <AnimatedWorkTimer
+                elapsedMs={
+                  activeSession
+                    ? todayStats.totalMs > 0
+                      ? todayStats.totalMs
+                      : liveExtraMs
+                    : todayTotalMinutes * 60000
+                }
+                totalMinutes={todayTotalMinutes}
+                isActive={Boolean(activeSession && !gpsLostAlert && !presenceChallenge)}
+                progressPct={todayPct}
+                nf={nf}
+                lang={lang}
+                size="lg"
+              />
+
+              <div className="text-xs text-slate-500 font-mono-tabular">
+                {activeSession && todayStats.completedMs > 0 ? (
+                  <span>
+                    {lang === "bn" ? "চলমান শিফট:" : "Current Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
+                    {lang === "bn" ? "আগের কাজ:" : "Earlier:"}{" "}
+                    {formatDurationCompact(Math.round(todayStats.completedMs / 60000), lang, nf)}
+                  </span>
+                ) : (
+                  <span>
+                    {lang === "bn" ? "মাস:" : "Month:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
+                    {lang === "bn" ? "সর্বমোট:" : "Total:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setCloudRetryTick((t) => t + 1)}
-                className="min-h-[38px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
-              >
-                {lang === "bn" ? "পুনরায় চেষ্টা করুন" : "Retry Sync"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSwitchGoogleSync()}
-                className="min-h-[38px] px-3 rounded-xl border border-rose-500/40 hover:bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-semibold"
-              >
-                {lang === "bn" ? "Google অ্যাকাউন্ট বদলান" : "Switch Google"}
-              </button>
-            </div>
-          </section>
-        ) : null}
 
-        {/* TOP ROTATING MOTIVATIONAL MESSAGE BANNER */}
-        <section className="rounded-2xl border border-emerald-700/30 bg-[#0B162C] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-stm-fade-up">
+            <div className="text-right">
+              <div className={`text-xs font-bold ${activeSession ? "text-emerald-600 dark:text-[#34D399]" : "text-slate-500"}`}>
+                {activeSession ? (lang === "bn" ? "সক্রিয় শিফট (IN)" : "CLOCKED IN") : lang === "bn" ? "অফ ডিউটি" : "CLOCKED OUT"}
+              </div>
+              <div className="text-[11px] font-mono-tabular text-slate-500 mt-1">
+                {todayCheckInLog
+                  ? `${formatTimeDhaka(todayCheckInLog.checkInMs, lang, nf)} → ${
+                      todayCheckInLog.checkOutMs ? formatTimeDhaka(todayCheckInLog.checkOutMs, lang, nf) : "LIVE"
+                    }`
+                  : `${lang === "bn" ? "লক্ষ্য:" : "Goal:"} ${formatNumber(currentUser.workingHours, nf)}h (${formatNumber(todayPct, nf)}%)`}
+              </div>
+            </div>
+          </div>
+
+          {/* Animated Daily Progress Bar with Shimmer */}
+          <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="relative h-full bg-gradient-to-r from-emerald-600 to-[#34D399] rounded-full transition-all duration-500 overflow-hidden"
+              style={{ width: `${todayPct}%` }}
+            >
+              {(activeSession || todayPct > 0) && (
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-stm-shimmer" />
+              )}
+            </div>
+          </div>
+
+          {/* Dedicated Today Work Breakdown Row */}
+          <div className="grid grid-cols-3 gap-2 font-mono-tabular">
+            <div className="rounded-xl border border-emerald-600/30 bg-emerald-600/10 p-2.5">
+              <div className="text-[10px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
+                {lang === "bn" ? "আজকের মোট কাজ" : "Worked Today"}
+              </div>
+              <div className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-[#34D399] mt-0.5">
+                {formatDurationCompact(todayTotalMinutes, lang, nf)}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sessions"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+              <div className="text-[10px] font-sans text-slate-500">
+                {lang === "bn" ? "আজকের লক্ষ্য" : "Daily Target"}
+              </div>
+              <div className="text-xs sm:text-sm font-bold mt-0.5">
+                {remainingTodayMins === 0
+                  ? lang === "bn"
+                    ? "লক্ষ্য পূর্ণ!"
+                    : "Goal Met!"
+                  : lang === "bn"
+                    ? `বাকি ${formatDurationCompact(remainingTodayMins, lang, nf)}`
+                    : `${formatDurationCompact(remainingTodayMins, lang, nf)} left`}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {formatNumber(todayPct, nf)}% · {formatNumber(currentUser.workingHours, nf)}h
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+              <div className="text-[10px] font-sans text-slate-500">
+                {lang === "bn" ? "মাস / সর্বমোট" : "Month / Total"}
+              </div>
+              <div className="text-xs sm:text-sm font-bold mt-0.5 truncate">
+                {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)}
+              </div>
+              <div className="text-[10px] text-slate-500 truncate">
+                {lang === "bn" ? "মোট:" : "All:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+              </div>
+            </div>
+          </div>
+
+          {/* Weekly 7-Day Attendance Strip */}
+          {stats?.last7Days && stats.last7Days.length > 0 && (
+            <div className="grid grid-cols-7 gap-1.5 pt-1">
+              {stats.last7Days.map((day) => {
+                const boxTone =
+                  day.status === "LATE"
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                    : day.status === "PRESENT"
+                      ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
+                      : day.status === "HOLIDAY"
+                        ? "border-slate-300 dark:border-slate-700 text-slate-500"
+                        : "border-rose-500/30 bg-rose-500/5 text-rose-500";
+                return (
+                  <div key={day.dateStr} className={`rounded-xl border p-2 text-center font-mono-tabular ${boxTone}`}>
+                    <div className="text-[10px]">{day.dateStr.slice(5)}</div>
+                    <div className="text-[10px] font-bold mt-0.5">{day.status.slice(0, 4)}</div>
+                    <div className="text-[10px] opacity-80">{Math.round((day.workedMinutes / 60) * 10) / 10}h</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* #2: ROTATING MOTIVATIONAL MESSAGE BANNER */}
+        <section className="rounded-2xl border border-emerald-700/30 bg-[#0B162C] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-stm-fade-up-d1">
           <div className="flex items-start gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 animate-stm-float">
               <Sparkles className="w-5 h-5" />
@@ -1800,7 +2101,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           </button>
         </section>
 
-        {/* LIVE OWNER NOTICE BANNER (VISIBLE IMMEDIATELY WITHOUT SWITCHING TABS) */}
+        {/* LIVE OWNER NOTICE BANNER (IF ANY) */}
         {(() => {
           const visibleIncoming = notices.filter(
             (n) =>
@@ -1866,474 +2167,413 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           );
         })()}
 
-        {/* ANTI-CHEAT TIMER FREEZE / GPS TAMPER ALERT BANNER */}
-        {gpsLostAlert && activeSession && (
-          <section className="rounded-2xl border-2 border-rose-500 bg-rose-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-              <div className="space-y-0.5 text-xs">
-                <div className="font-extrabold text-rose-500">
-                  {lang === "bn" ? "শিফট টাইমার স্থগিত (অ্যান্টি-চিট সুরক্ষা)" : "Shift Timer Frozen (Anti-Cheat Guard)"}
+        {/* #3: DIGITAL WALLET BALANCE CARD */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d2 transition-colors hover:border-emerald-600/35">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
+                <Wallet className="w-4 h-4" />
+                <span>{lang === "bn" ? "বর্তমান নিট ওয়ালেট ব্যালেন্স" : "Current Net Wallet Balance"}</span>
+              </div>
+              <div className="text-4xl font-extrabold font-mono-tabular text-emerald-700 dark:text-[#34D399] mt-2">
+                {formatCurrencyBDT(stats?.netWalletBalanceBdt ?? 0, nf, 0)}
+              </div>
+              <div className="text-xs text-slate-500 mt-1 font-mono-tabular">
+                {currentUser.salaryType} · {lang === "bn" ? "মূল বেতন:" : "Base:"}{" "}
+                {currentUser.salaryType === "DAILY"
+                  ? `${formatCurrencyBDT(currentUser.dailySalaryBdt, nf, 0)}/day`
+                  : currentUser.salaryType === "HOURLY"
+                    ? `${formatCurrencyBDT(currentUser.hourlyRateBdt, nf, 0)}/hr`
+                    : `${formatCurrencyBDT(currentUser.monthlySalaryBdt, nf, 0)}/mo`}
+              </div>
+            </div>
+
+            <div className="text-right font-mono-tabular">
+              <div className="text-[11px] text-slate-500">{lang === "bn" ? "বকেয়া (Unpaid)" : "Unpaid Salary"}</div>
+              <div className="text-base font-extrabold text-amber-500">
+                {formatCurrencyBDT(stats?.unpaidSalaryBdt ?? 0, nf, 0)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 font-mono-tabular">
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "আজকের আয়" : "Today Earnings"}</div>
+              <div className="text-sm font-bold text-emerald-600 dark:text-[#34D399] mt-0.5">
+                {formatCurrencyBDT(stats?.todayEarningsBdt ?? 0, nf, 0)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "এই মাসের আয়" : "Month Earnings"}</div>
+              <div className="text-sm font-bold mt-0.5">
+                {formatCurrencyBDT(stats?.monthEarningsBdt ?? 0, nf, 0)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "সর্বমোট অর্জিত" : "Total Earned"}</div>
+              <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.earnedWagesBdt ?? 0, nf, 0)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "গৃহীত বেতন" : "Paid Salary"}</div>
+              <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.paidSalaryBdt ?? 0, nf, 0)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "বোনাস ও ওভারটাইম" : "Bonuses"}</div>
+              <div className="text-sm font-bold text-[#34D399] mt-0.5">+{formatCurrencyBDT(stats?.bonusBdt ?? 0, nf, 0)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "জরিমানা / কর্তন" : "Deductions / Fines"}</div>
+              <div className="text-sm font-bold text-rose-500 mt-0.5">-{formatCurrencyBDT(stats?.finesBdt ?? 0, nf, 0)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "অগ্রিম বেতন" : "Advance Salary"}</div>
+              <div className="text-sm font-bold text-amber-500 mt-0.5">{formatCurrencyBDT(stats?.advanceSalaryBdt ?? 0, nf, 0)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "উপস্থিত দিন (মাস)" : "Present (Month)"}</div>
+              <div className="text-sm font-bold mt-0.5">{formatNumber(stats?.presentDaysThisMonth ?? 0, nf)}d</div>
+            </div>
+          </div>
+        </section>
+
+        {/* #4: CHECK-IN / CHECK-OUT, SHOP CLOSE, LIVE FACE VERIFICATION & SMART GPS GEOFENCE */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-5 animate-stm-fade-up-d3">
+          {/* Primary Check-In / Check-Out & Close Shop Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {shop.lockEmployeeManualCheckIn || !currentUser.canManualCheckIn ? (
+              <div className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] text-[11px] text-slate-500 flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                <span>{lang === "bn" ? "ম্যানুয়াল Check-In মালিক দ্বারা বন্ধ" : "Manual Check-In Locked by Owner"}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleClockToggle}
+                className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white transition-all active:scale-[0.98] ${
+                  activeSession ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-700 hover:bg-emerald-600"
+                }`}
+              >
+                {activeSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+                <span>
+                  {activeSession
+                    ? lang === "bn" ? "ম্যানুয়াল Check Out" : "Manual Check Out"
+                    : lang === "bn" ? "ম্যানুয়াল Check In" : "Manual Check In"}
+                </span>
+              </button>
+            )}
+
+            {/* Permission-Gated Close Shop Button */}
+            {!shop.isOpen ? (
+              <div className="min-h-[48px] px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-500 flex items-center justify-center gap-1.5">
+                <Store className="w-4 h-4" />
+                <span>{lang === "bn" ? "দোকান আজ বন্ধ আছে" : "Shop is Closed"}</span>
+              </div>
+            ) : currentUser.canCloseShop ? (
+              confirmCloseShop ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCloseShopNow}
+                  className="min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Unlock className="w-4 h-4" />
+                  <span>{lang === "bn" ? "নিশ্চিত দোকান বন্ধ করুন" : "Confirm Close Shop"}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmCloseShop(true)}
+                  className="min-h-[48px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Unlock className="w-4 h-4" />
+                  <span>{lang === "bn" ? "দোকান বন্ধ করুন (অনুমোদিত)" : "Close Shop (Permitted)"}</span>
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRequestClosePermission}
+                className="min-h-[48px] px-4 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{lang === "bn" ? "দোকান বন্ধের অনুমতি চান" : "Request Close Shop Permission"}</span>
+              </button>
+            )}
+
+            {/* 3-Hour Live Face + GPS Presence Check Button */}
+            {activeSession && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setManualFaceModalOpen(true)}
+                className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] sm:col-span-2 lg:col-span-1 ${
+                  presenceChallenge
+                    ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
+                    : "border border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399] hover:bg-emerald-600/20"
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+                <span>{lang === "bn" ? "লাইভ ফেস যাচাই (উপস্থিতি)" : "Live Face Presence Check"}</span>
+              </button>
+            )}
+          </div>
+
+          {activeSession && (
+            <div className="rounded-xl border border-emerald-600/25 bg-emerald-600/5 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 text-emerald-700 dark:text-[#34D399] font-semibold">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === "bn"
+                    ? "৩ ঘণ্টার নিষ্ক্রিয়তা সুরক্ষা চালু: একটানা ৩ ঘণ্টা নিষ্ক্রিয় থাকলে লাইভ ফেস ও GPS যাচাই চাইবে"
+                    : "3h Inactivity Guard Active: Live Face & GPS required if idle for 3 continuous hours"}
+                </span>
+              </div>
+              <span className="font-mono-tabular text-slate-500">
+                {(() => {
+                  const baseline = Math.max(activeSession.checkInMs, lastActivityAtMs);
+                  const remainMins = Math.max(
+                    0,
+                    Math.ceil((INACTIVITY_LIMIT_MS - Math.max(0, nowMs - baseline)) / 60000)
+                  );
+                  return lang === "bn"
+                    ? `পরবর্তী যাচাই লিমিট: ${formatDurationCompact(remainMins, lang, nf)}`
+                    : `Inactivity limit in ${formatDurationCompact(remainMins, lang, nf)}`;
+                })()}
+              </span>
+            </div>
+          )}
+
+          {/* Smart GPS Geofence Details & Controls */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
+                <MapPin className="w-4 h-4" />
+                <span>{lang === "bn" ? "স্মার্ট GPS জিওফেন্স উপস্থিতি" : "Smart GPS Geofence Attendance"}</span>
+                {gpsStatus && gpsStatus.distanceMeters !== null && (
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                      gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
+                        ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
+                        : "bg-amber-500/15 text-amber-500"
+                    }`}
+                  >
+                    {gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
+                      ? lang === "bn"
+                        ? "দোকানের ভিতরে"
+                        : "Inside Shop"
+                      : lang === "bn"
+                        ? "দোকানের বাইরে"
+                        : "Outside Shop"}
+                  </span>
+                )}
+                {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                      !shop.isOpen
+                        ? "bg-slate-500/15 text-slate-600 dark:text-slate-400"
+                        : manualCheckoutPaused && !activeSession
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : activeSession || standbyWatchEnabled
+                            ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
+                            : "bg-slate-500/15 text-slate-500"
+                    }`}
+                  >
+                    {!shop.isOpen
+                      ? lang === "bn"
+                        ? "দোকান বন্ধ — অটো হাজিরা স্থগিত"
+                        : "Shop Closed — Auto Paused"
+                      : manualCheckoutPaused && !activeSession
+                        ? lang === "bn"
+                          ? "ম্যানুয়াল Check-Out — অটো Check-In বন্ধ"
+                          : "Manual Out — Auto Check-In Paused"
+                        : activeSession
+                          ? lang === "bn"
+                            ? "অটো Check-Out সক্রিয়"
+                            : "Auto Check-Out Active"
+                          : standbyWatchEnabled
+                            ? lang === "bn"
+                              ? "অটো Check-In ও Check-Out সক্রিয়"
+                              : "Auto Check-In & Out Active"
+                            : lang === "bn"
+                              ? "অটো-ওয়াচ বন্ধ"
+                              : "Auto-Watch OFF"}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
+                {shop.latitude !== null && shop.longitude !== null
+                  ? lang === "bn"
+                    ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। আপনার লোকেশন ও অ্যাকিউরেসি (Check-In ≤85m, Check-Out ≤120m) যাচাই করে স্বয়ংক্রিয় হাজিরা চলে; শুধু ম্যানুয়াল Check-Out করলে অটো Check-In বন্ধ থাকে।`
+                    : `Shop geofence radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Auto Check-In (≤85m acc) & Check-Out (≤120m acc) stay active unless you manually Check Out.`
+                  : lang === "bn"
+                    ? "মালিক এখনো দোকানের GPS লোকেশন সেট করেননি—সেট করলে স্বয়ংক্রিয় হাজিরা কাজ করবে।"
+                    : "Owner has not configured Shop GPS coordinates yet."}
+              </p>
+              {gpsStatus && (
+                <div className="text-xs font-mono-tabular text-slate-500">
+                  {lang === "bn" ? "দূরত্ব:" : "Distance:"}{" "}
+                  <strong>{gpsStatus.distanceMeters !== null ? `${gpsStatus.distanceMeters}m` : "N/A"}</strong> · Accuracy:{" "}
+                  {gpsStatus.accuracy}m · {formatTimeDhaka(gpsStatus.updatedAt, lang, nf)}
                 </div>
-                <p className="text-slate-800 dark:text-slate-100 font-medium">{gpsLostAlert.message}</p>
+              )}
+              {gpsError && <div className="text-xs text-rose-500">{gpsError}</div>}
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
+                <Info className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === "bn"
+                    ? "অ্যান্ড্রয়েড টিপস: Location 'Allow all the time' ও Battery 'Unrestricted' রাখুন। ছোট দোকানে (৫-১০মি) ছাদের নিচে GPS ±৫-১৫মি নড়তে পারে।"
+                    : "Android tip: Keep Location 'Allow all the time' & Battery 'Unrestricted'. Small indoor shops (5-10m) may experience ±5-15m GPS drift."}
+                </span>
+              </div>
+            </div>
+
+            {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void runGpsCheck(activeSession ? "AUTO_CHECKOUT" : "AUTO_CHECKIN")}
+                  className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>
+                    {activeSession
+                      ? lang === "bn" ? "GPS Check-Out যাচাই" : "Verify GPS Check-Out"
+                      : lang === "bn" ? "GPS Check-In যাচাই" : "Verify GPS Check-In"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAutoWatchEnabled((v) => !v)}
+                  className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold ${
+                    autoWatchEnabled
+                      ? "border-emerald-600 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
+                      : "border-slate-300 dark:border-slate-700 text-slate-500"
+                  }`}
+                >
+                  {autoWatchEnabled
+                    ? lang === "bn" ? "অটো-ওয়াচ চালু" : "Auto-Watch ON"
+                    : lang === "bn" ? "অটো-ওয়াচ চালু করুন" : "Enable Auto-Watch"}
+                </button>
+
+                {manualCheckoutPaused && !activeSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ts = Date.now();
+                      try {
+                        localStorage.removeItem(manualOutStorageKey);
+                        localStorage.setItem(manualOutResumeKey, String(ts));
+                      } catch {
+                        // ignore
+                      }
+                      setLocalManualOutDate("");
+                      setManualOutResumedAtMs(ts);
+                      onToast(
+                        lang === "bn"
+                          ? "অটো Check-In আবার সক্রিয় হয়েছে।"
+                          : "Auto Check-In re-enabled."
+                      );
+                    }}
+                    className="min-h-[42px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === "bn" ? "অটো Check-In পুনরায় চালু" : "Resume Auto Check-In"}
+                    </span>
+                  </button>
+                )}
+
+                {nativeBgStatus.hasService && (!nativeBgStatus.hasBgLocation || !nativeBgStatus.batteryUnrestricted) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      requestNativeBackgroundSetup();
+                      window.setTimeout(() => setNativeBgStatus(getNativeBackgroundStatus()), 1200);
+                    }}
+                    className="min-h-[42px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === "bn"
+                        ? "ব্যাকগ্রাউন্ড ও ব্যাটারি অনুমতি দিন"
+                        : "Enable Background & Battery"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* CLOUD SYNC STATUS NOTICE (IF DISCONNECTED OR ERROR) */}
+        {!firebaseUser ? (
+          <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-0.5">
+                <div className="font-bold text-amber-600 dark:text-amber-400">
+                  {lang === "bn"
+                    ? "লাইভ ক্লাউড সিঙ্ক বন্ধ আছে — অন্য ফোন থেকে নোটিশ/আবেদন পাওয়া যাচ্ছে না"
+                    : "Live Cloud Sync is OFF — Cross-phone notices & alerts paused"}
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">
+                  {lang === "bn"
+                    ? "মালিকের পাঠানো নোটিশ, বেতন আপডেট এবং অনুমোদন সাথে সাথে পেতে নিচের বাটনে ট্যাপ করে একবার Google লাইভ সিঙ্ক চালু করুন।"
+                    : "Tap the button to connect Google Live Sync once so Owner notices and approvals appear immediately on this phone."}
+                </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => void runGpsCheck()}
-              className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0"
+              onClick={handleConnectGoogleSync}
+              className="min-h-[40px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shrink-0"
             >
-              {lang === "bn" ? "এখনই GPS যাচাই করুন" : "Verify GPS Now"}
+              {lang === "bn" ? "লাইভ সিঙ্ক চালু করুন" : "Enable Live Sync"}
             </button>
           </section>
-        )}
-
-        {/* HERO SPLIT: FULL 10-METRIC WALLET (LEFT) + WORK TIME, GPS & SHOP CLOSE (RIGHT) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Complete Digital Wallet Card (6 cols) */}
-          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d1 transition-colors hover:border-emerald-600/35">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
-                  <Wallet className="w-4 h-4" />
-                  <span>{lang === "bn" ? "বর্তমান নিট ওয়ালেট ব্যালেন্স" : "Current Net Wallet Balance"}</span>
+        ) : cloudSyncStatus === "ERROR" ? (
+          <section className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-0.5">
+                <div className="font-bold text-rose-500">
+                  {lang === "bn"
+                    ? "লাইভ সিঙ্ক সংযুক্ত হতে পারেনি"
+                    : "Live Cloud Sync Connection Issue"}
+                  {firebaseUser.email ? ` (${firebaseUser.email})` : ""}
                 </div>
-                <div className="text-4xl font-extrabold font-mono-tabular text-emerald-700 dark:text-[#34D399] mt-2">
-                  {formatCurrencyBDT(stats?.netWalletBalanceBdt ?? 0, nf, 0)}
-                </div>
-                <div className="text-xs text-slate-500 mt-1 font-mono-tabular">
-                  {currentUser.salaryType} · {lang === "bn" ? "মূল বেতন:" : "Base:"}{" "}
-                  {currentUser.salaryType === "DAILY"
-                    ? `${formatCurrencyBDT(currentUser.dailySalaryBdt, nf, 0)}/day`
-                    : currentUser.salaryType === "HOURLY"
-                      ? `${formatCurrencyBDT(currentUser.hourlyRateBdt, nf, 0)}/hr`
-                      : `${formatCurrencyBDT(currentUser.monthlySalaryBdt, nf, 0)}/mo`}
-                </div>
-              </div>
-
-              <div className="text-right font-mono-tabular">
-                <div className="text-[11px] text-slate-500">{lang === "bn" ? "বকেয়া (Unpaid)" : "Unpaid Salary"}</div>
-                <div className="text-base font-extrabold text-amber-500">
-                  {formatCurrencyBDT(stats?.unpaidSalaryBdt ?? 0, nf, 0)}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 font-mono-tabular">
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "আজকের আয়" : "Today Earnings"}</div>
-                <div className="text-sm font-bold text-emerald-600 dark:text-[#34D399] mt-0.5">
-                  {formatCurrencyBDT(stats?.todayEarningsBdt ?? 0, nf, 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "এই মাসের আয়" : "Month Earnings"}</div>
-                <div className="text-sm font-bold mt-0.5">
-                  {formatCurrencyBDT(stats?.monthEarningsBdt ?? 0, nf, 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "সর্বমোট অর্জিত" : "Total Earned"}</div>
-                <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.earnedWagesBdt ?? 0, nf, 0)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "গৃহীত বেতন" : "Paid Salary"}</div>
-                <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.paidSalaryBdt ?? 0, nf, 0)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "বোনাস ও ওভারটাইম" : "Bonuses"}</div>
-                <div className="text-sm font-bold text-[#34D399] mt-0.5">+{formatCurrencyBDT(stats?.bonusBdt ?? 0, nf, 0)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "জরিমানা / কর্তন" : "Deductions / Fines"}</div>
-                <div className="text-sm font-bold text-rose-500 mt-0.5">-{formatCurrencyBDT(stats?.finesBdt ?? 0, nf, 0)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "অগ্রিম বেতন" : "Advance Salary"}</div>
-                <div className="text-sm font-bold text-amber-500 mt-0.5">{formatCurrencyBDT(stats?.advanceSalaryBdt ?? 0, nf, 0)}</div>
-              </div>
-              <div>
-                <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "উপস্থিত দিন (মাস)" : "Present (Month)"}</div>
-                <div className="text-sm font-bold mt-0.5">{formatNumber(stats?.presentDaysThisMonth ?? 0, nf)}d</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Working Time, Today's Attendance & Shop Close Access (6 cols) */}
-          <div className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 flex flex-col justify-between space-y-4 animate-stm-fade-up-d2 transition-colors hover:border-emerald-600/35">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-2 min-w-0">
-                <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
-                  <Clock className="w-4 h-4" />
-                  <span>{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Total Work Time"}</span>
-                  {activeSession && (
-                    <span className="ml-1 text-[11px] font-bold text-emerald-600 dark:text-[#34D399]">
-                      {lang === "bn" ? "· লাইভ" : "· LIVE"}
-                    </span>
-                  )}
-                </div>
-
-                <AnimatedWorkTimer
-                  elapsedMs={
-                    activeSession
-                      ? todayStats.totalMs > 0
-                        ? todayStats.totalMs
-                        : liveExtraMs
-                      : todayTotalMinutes * 60000
-                  }
-                  totalMinutes={todayTotalMinutes}
-                  isActive={Boolean(activeSession)}
-                  progressPct={todayPct}
-                  nf={nf}
-                  lang={lang}
-                  size="lg"
-                />
-
-                <div className="text-xs text-slate-500 font-mono-tabular">
-                  {activeSession && todayStats.completedMs > 0 ? (
-                    <span>
-                      {lang === "bn" ? "চলমান শিফট:" : "Current Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
-                      {lang === "bn" ? "আগের কাজ:" : "Earlier:"}{" "}
-                      {formatDurationCompact(Math.round(todayStats.completedMs / 60000), lang, nf)}
-                    </span>
-                  ) : (
-                    <span>
-                      {lang === "bn" ? "মাস:" : "Month:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
-                      {lang === "bn" ? "সর্বমোট:" : "Total:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="text-right">
-                <div className={`text-xs font-bold ${activeSession ? "text-emerald-600 dark:text-[#34D399]" : "text-slate-500"}`}>
-                  {activeSession ? (lang === "bn" ? "সক্রিয় শিফট (IN)" : "CLOCKED IN") : lang === "bn" ? "অফ ডিউটি" : "CLOCKED OUT"}
-                </div>
-                <div className="text-[11px] font-mono-tabular text-slate-500 mt-1">
-                  {todayCheckInLog
-                    ? `${formatTimeDhaka(todayCheckInLog.checkInMs, lang, nf)} → ${
-                        todayCheckInLog.checkOutMs ? formatTimeDhaka(todayCheckInLog.checkOutMs, lang, nf) : "LIVE"
-                      }`
-                    : `${lang === "bn" ? "লক্ষ্য:" : "Goal:"} ${formatNumber(currentUser.workingHours, nf)}h (${formatNumber(todayPct, nf)}%)`}
-                </div>
-              </div>
-            </div>
-
-            {/* Funny Animated Bangladeshi Lungi-Clad Farmer / Kamla Work Scene */}
-            <KamlaWorkerScene
-              isWorking={Boolean(activeSession)}
-              isFrozen={Boolean(gpsLostAlert && activeSession)}
-              lang={lang}
-            />
-
-            {/* Animated Daily Progress Bar with Shimmer */}
-            <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="relative h-full bg-gradient-to-r from-emerald-600 to-[#34D399] rounded-full transition-all duration-500 overflow-hidden"
-                style={{ width: `${todayPct}%` }}
-              >
-                {(activeSession || todayPct > 0) && (
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-stm-shimmer" />
-                )}
-              </div>
-            </div>
-
-            {/* Dedicated Today Work Breakdown Row */}
-            <div className="grid grid-cols-3 gap-2 font-mono-tabular">
-              <div className="rounded-xl border border-emerald-600/30 bg-emerald-600/10 p-2.5">
-                <div className="text-[10px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
-                  {lang === "bn" ? "আজকের মোট কাজ" : "Worked Today"}
-                </div>
-                <div className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-[#34D399] mt-0.5">
-                  {formatDurationCompact(todayTotalMinutes, lang, nf)}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sessions"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
-                <div className="text-[10px] font-sans text-slate-500">
-                  {lang === "bn" ? "আজকের লক্ষ্য" : "Daily Target"}
-                </div>
-                <div className="text-xs sm:text-sm font-bold mt-0.5">
-                  {remainingTodayMins === 0
+                <p className="text-slate-600 dark:text-slate-300">
+                  {cloudSyncError.includes("Owner has not enabled") || cloudSyncError.toLowerCase().includes("missing or insufficient permissions")
                     ? lang === "bn"
-                      ? "লক্ষ্য পূর্ণ!"
-                      : "Goal Met!"
-                    : lang === "bn"
-                      ? `বাকি ${formatDurationCompact(remainingTodayMins, lang, nf)}`
-                      : `${formatDurationCompact(remainingTodayMins, lang, nf)} left`}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  {formatNumber(todayPct, nf)}% · {formatNumber(currentUser.workingHours, nf)}h
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
-                <div className="text-[10px] font-sans text-slate-500">
-                  {lang === "bn" ? "মাস / সর্বমোট" : "Month / Total"}
-                </div>
-                <div className="text-xs sm:text-sm font-bold mt-0.5 truncate">
-                  {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)}
-                </div>
-                <div className="text-[10px] text-slate-500 truncate">
-                  {lang === "bn" ? "মোট:" : "All:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
-                </div>
+                      ? "মালিকের ফোনে এখনো 'লাইভ সিঙ্ক (Google)' চালু হয়নি বা দোকানটি সিঙ্ক হয়নি। মালিকের অ্যাপে লাইভ সিঙ্ক অন করার সাথে সাথে এটি ঠিক হয়ে যাবে।"
+                      : "Owner has not enabled Google Live Sync on their shop yet. Once Owner enables Live Sync, this phone will connect automatically."
+                    : cloudSyncError}
+                </p>
               </div>
             </div>
-
-            {/* Weekly 7-Day Attendance Strip */}
-            {stats?.last7Days && stats.last7Days.length > 0 && (
-              <div className="grid grid-cols-7 gap-1.5 pt-1">
-                {stats.last7Days.map((day) => {
-                  const boxTone =
-                    day.status === "LATE"
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                      : day.status === "PRESENT"
-                        ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
-                        : day.status === "HOLIDAY"
-                          ? "border-slate-300 dark:border-slate-700 text-slate-500"
-                          : "border-rose-500/30 bg-rose-500/5 text-rose-500";
-                  return (
-                    <div key={day.dateStr} className={`rounded-xl border p-2 text-center font-mono-tabular ${boxTone}`}>
-                      <div className="text-[10px]">{day.dateStr.slice(5)}</div>
-                      <div className="text-[10px] font-bold mt-0.5">{day.status.slice(0, 4)}</div>
-                      <div className="text-[10px] opacity-80">{Math.round((day.workedMinutes / 60) * 10) / 10}h</div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Action Buttons: Clock Toggle + Shop Close Access */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              {shop.lockEmployeeManualCheckIn || !currentUser.canManualCheckIn ? (
-                <div className="min-h-[46px] px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] text-[11px] text-slate-500 flex items-center gap-2">
-                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                  <span>{lang === "bn" ? "ম্যানুয়াল Check-In মালিক দ্বারা বন্ধ" : "Manual Check-In Locked by Owner"}</span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleClockToggle}
-                  className={`min-h-[46px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white transition-all active:scale-[0.98] ${
-                    activeSession ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-700 hover:bg-emerald-600"
-                  }`}
-                >
-                  {activeSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
-                  <span>
-                    {activeSession
-                      ? lang === "bn" ? "ম্যানুয়াল Check Out" : "Manual Check Out"
-                      : lang === "bn" ? "ম্যানুয়াল Check In" : "Manual Check In"}
-                  </span>
-                </button>
-              )}
-
-              {/* Permission-Gated Close Shop Button */}
-              {!shop.isOpen ? (
-                <div className="min-h-[46px] px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-500 flex items-center justify-center gap-1.5">
-                  <Store className="w-4 h-4" />
-                  <span>{lang === "bn" ? "দোকান আজ বন্ধ আছে" : "Shop is Closed"}</span>
-                </div>
-              ) : currentUser.canCloseShop ? (
-                confirmCloseShop ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleCloseShopNow}
-                    className="min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Unlock className="w-4 h-4" />
-                    <span>{lang === "bn" ? "নিশ্চিত দোকান বন্ধ করুন" : "Confirm Close Shop"}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setConfirmCloseShop(true)}
-                    className="min-h-[46px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Unlock className="w-4 h-4" />
-                    <span>{lang === "bn" ? "দোকান বন্ধ করুন (অনুমোদিত)" : "Close Shop (Permitted)"}</span>
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleRequestClosePermission}
-                  className="min-h-[46px] px-4 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{lang === "bn" ? "দোকান বন্ধের অনুমতি চান" : "Request Close Shop Permission"}</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* SMART GPS GEOFENCE CHECK-IN CARD + ANDROID GUIDANCE */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 animate-stm-fade-up-d3">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
-              <MapPin className="w-4 h-4" />
-              <span>{lang === "bn" ? "স্মার্ট GPS জিওফেন্স উপস্থিতি" : "Smart GPS Geofence Attendance"}</span>
-              {gpsStatus && gpsStatus.distanceMeters !== null && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
-                      ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
-                      : "bg-amber-500/15 text-amber-500"
-                  }`}
-                >
-                  {gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
-                    ? lang === "bn"
-                      ? "দোকানের ভিতরে"
-                      : "Inside Shop"
-                    : lang === "bn"
-                      ? "দোকানের বাইরে"
-                      : "Outside Shop"}
-                </span>
-              )}
-              {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    !shop.isOpen
-                      ? "bg-slate-500/15 text-slate-600 dark:text-slate-400"
-                      : manualCheckoutPaused && !activeSession
-                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        : activeSession || standbyWatchEnabled
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
-                          : "bg-slate-500/15 text-slate-500"
-                  }`}
-                >
-                  {!shop.isOpen
-                    ? lang === "bn"
-                      ? "দোকান বন্ধ — অটো হাজিরা স্থগিত"
-                      : "Shop Closed — Auto Paused"
-                    : manualCheckoutPaused && !activeSession
-                      ? lang === "bn"
-                        ? "ম্যানুয়াল Check-Out — অটো Check-In বন্ধ"
-                        : "Manual Out — Auto Check-In Paused"
-                      : activeSession
-                        ? lang === "bn"
-                          ? "অটো Check-Out সক্রিয়"
-                          : "Auto Check-Out Active"
-                        : standbyWatchEnabled
-                          ? lang === "bn"
-                            ? "অটো Check-In ও Check-Out সক্রিয়"
-                            : "Auto Check-In & Out Active"
-                          : lang === "bn"
-                            ? "অটো-ওয়াচ বন্ধ"
-                            : "Auto-Watch OFF"}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
-              {shop.latitude !== null && shop.longitude !== null
-                ? lang === "bn"
-                  ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। আপনার লোকেশন ও অ্যাকিউরেসি (Check-In ≤85m, Check-Out ≤120m) যাচাই করে স্বয়ংক্রিয় হাজিরা চলে; শুধু ম্যানুয়াল Check-Out করলে অটো Check-In বন্ধ থাকে।`
-                  : `Shop geofence radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Auto Check-In (≤85m acc) & Check-Out (≤120m acc) stay active unless you manually Check Out.`
-                : lang === "bn"
-                  ? "মালিক এখনো দোকানের GPS লোকেশন সেট করেননি—সেট করলে স্বয়ংক্রিয় হাজিরা কাজ করবে।"
-                  : "Owner has not configured Shop GPS coordinates yet."}
-            </p>
-            {gpsStatus && (
-              <div className="text-xs font-mono-tabular text-slate-500">
-                {lang === "bn" ? "দূরত্ব:" : "Distance:"}{" "}
-                <strong>{gpsStatus.distanceMeters !== null ? `${gpsStatus.distanceMeters}m` : "N/A"}</strong> · Accuracy:{" "}
-                {gpsStatus.accuracy}m · {formatTimeDhaka(gpsStatus.updatedAt, lang, nf)}
-              </div>
-            )}
-            {gpsError && <div className="text-xs text-rose-500">{gpsError}</div>}
-            <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
-              <Info className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {lang === "bn"
-                  ? "অ্যান্ড্রয়েড টিপস: Location 'Allow all the time' ও Battery 'Unrestricted' রাখুন। ছোট দোকানে (৫-১০মি) ছাদের নিচে GPS ±৫-১৫মি নড়তে পারে।"
-                  : "Android tip: Keep Location 'Allow all the time' & Battery 'Unrestricted'. Small indoor shops (5-10m) may experience ±5-15m GPS drift."}
-              </span>
-            </div>
-          </div>
-
-          {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void runGpsCheck(activeSession ? "AUTO_CHECKOUT" : "AUTO_CHECKIN")}
-                className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                onClick={() => setCloudRetryTick((t) => t + 1)}
+                className="min-h-[38px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
               >
-                <Navigation className="w-3.5 h-3.5" />
-                <span>
-                  {activeSession
-                    ? lang === "bn" ? "GPS Check-Out যাচাই" : "Verify GPS Check-Out"
-                    : lang === "bn" ? "GPS Check-In যাচাই" : "Verify GPS Check-In"}
-                </span>
+                {lang === "bn" ? "পুনরায় চেষ্টা করুন" : "Retry Sync"}
               </button>
-
               <button
                 type="button"
-                onClick={() => setAutoWatchEnabled((v) => !v)}
-                className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold ${
-                  autoWatchEnabled
-                    ? "border-emerald-600 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
-                    : "border-slate-300 dark:border-slate-700 text-slate-500"
-                }`}
+                onClick={() => void handleSwitchGoogleSync()}
+                className="min-h-[38px] px-3 rounded-xl border border-rose-500/40 hover:bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-semibold"
               >
-                {autoWatchEnabled
-                  ? lang === "bn" ? "অটো-ওয়াচ চালু" : "Auto-Watch ON"
-                  : lang === "bn" ? "অটো-ওয়াচ চালু করুন" : "Enable Auto-Watch"}
+                {lang === "bn" ? "Google অ্যাকাউন্ট বদলান" : "Switch Google"}
               </button>
-
-              {manualCheckoutPaused && !activeSession && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ts = Date.now();
-                    try {
-                      localStorage.removeItem(manualOutStorageKey);
-                      localStorage.setItem(manualOutResumeKey, String(ts));
-                    } catch {
-                      // ignore
-                    }
-                    setLocalManualOutDate("");
-                    setManualOutResumedAtMs(ts);
-                    onToast(
-                      lang === "bn"
-                        ? "অটো Check-In আবার সক্রিয় হয়েছে।"
-                        : "Auto Check-In re-enabled."
-                    );
-                  }}
-                  className="min-h-[42px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>
-                    {lang === "bn" ? "অটো Check-In পুনরায় চালু" : "Resume Auto Check-In"}
-                  </span>
-                </button>
-              )}
-
-              {nativeBgStatus.hasService && (!nativeBgStatus.hasBgLocation || !nativeBgStatus.batteryUnrestricted) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    requestNativeBackgroundSetup();
-                    window.setTimeout(() => setNativeBgStatus(getNativeBackgroundStatus()), 1200);
-                  }}
-                  className="min-h-[42px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>
-                    {lang === "bn"
-                      ? "ব্যাকগ্রাউন্ড ও ব্যাটারি অনুমতি দিন"
-                      : "Enable Background & Battery"}
-                  </span>
-                </button>
-              )}
             </div>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         {/* SUB-NAVIGATION TABS */}
         <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0F1722] border border-slate-200 dark:border-slate-800 w-fit max-w-full overflow-x-auto">
@@ -2827,6 +3067,53 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         lang={lang}
         nf={nf}
         onToast={onToast}
+      />
+
+      <LiveFaceVerifyModal
+        open={Boolean(activeSession && (presenceChallenge || manualFaceModalOpen))}
+        lang={lang}
+        nf={nf}
+        employeeName={currentUser.name}
+        shopLat={shop.latitude}
+        shopLng={shop.longitude}
+        geofenceRadius={shop.geofenceRadius}
+        isMandatoryChallenge={Boolean(presenceChallenge)}
+        remainingGraceSec={presenceChallenge?.remainingSec ?? PRESENCE_GRACE_SEC}
+        onClose={() => setManualFaceModalOpen(false)}
+        onEndShiftInstead={() => {
+          setManualFaceModalOpen(false);
+          setPresenceChallenge(null);
+          void handleClockToggle();
+        }}
+        onVerified={async (res) => {
+          const ts = Date.now();
+          lastActivityAtRef.current = ts;
+          lastValidGpsAtRef.current = ts;
+          setLastActivityAtMs(ts);
+          setPresenceChallenge(null);
+          setManualFaceModalOpen(false);
+          try {
+            localStorage.setItem(lastActivityStorageKey, String(ts));
+          } catch {
+            // ignore
+          }
+          await recordEmployeeHeartbeatApi(token, {
+            latitude: res.latitude,
+            longitude: res.longitude,
+            accuracy: res.accuracy,
+            distanceMeters: res.distanceMeters ?? undefined,
+            presenceVerified: true,
+            verificationMethod: res.method,
+            clientTimestampMs: ts,
+          }).catch(() => undefined);
+          onToast(
+            lang === "bn"
+              ? "✅ লাইভ ফেস ও লোকেশন যাচাই সম্পন্ন হয়েছে!"
+              : "✅ Live Face & GPS presence verified!"
+          );
+          await onRefresh();
+          void syncToCloudNow().catch(() => undefined);
+        }}
       />
     </div>
   );

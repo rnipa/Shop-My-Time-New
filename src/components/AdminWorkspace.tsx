@@ -2543,7 +2543,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                   {l.distanceMeters !== undefined ? ` · ${l.distanceMeters}m GPS` : ""}
                                 </span>
                                 {flags.map((flag) => {
-                                  const isSevere = flag === "MOCK_GPS" || flag === "TIME_TAMPER" || flag === "GPS_TELEPORT";
+                                  const isSevere =
+                                    flag === "MOCK_GPS" ||
+                                    flag === "TIME_TAMPER" ||
+                                    flag === "GPS_TELEPORT" ||
+                                    flag === "INACTIVITY_TIMEOUT";
                                   return (
                                     <span
                                       key={flag}

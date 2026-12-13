@@ -474,6 +474,47 @@
   animation: stmKamlaChaSteam 2.2s ease-in-out infinite;
 }
 
+@keyframes stmKamlaSleepNod {
+  0%,
+  100% {
+    transform: rotate(6deg) translateY(1px);
+  }
+  50% {
+    transform: rotate(15deg) translateY(3px);
+  }
+}
+
+@keyframes stmKamlaZzzFloat {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 4px) scale(0.7);
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, -16px) scale(1.12);
+  }
+}
+
+.animate-stm-kamla-sleep {
+  animation: stmKamlaSleepNod 2.6s ease-in-out infinite;
+  transform-origin: 0px 66px;
+}
+
+.animate-stm-kamla-zzz-1 {
+  animation: stmKamlaZzzFloat 2.1s ease-out infinite;
+}
+
+.animate-stm-kamla-zzz-2 {
+  animation: stmKamlaZzzFloat 2.1s ease-out 0.65s infinite;
+}
+
+.animate-stm-kamla-zzz-3 {
+  animation: stmKamlaZzzFloat 2.1s ease-out 1.3s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-stm-fade-up,
   .animate-stm-fade-up-d1,
@@ -502,7 +543,11 @@
   .animate-stm-kamla-impact,
   .animate-stm-kamla-sweat,
   .animate-stm-kamla-gamcha,
-  .animate-stm-kamla-steam {
+  .animate-stm-kamla-steam,
+  .animate-stm-kamla-sleep,
+  .animate-stm-kamla-zzz-1,
+  .animate-stm-kamla-zzz-2,
+  .animate-stm-kamla-zzz-3 {
     animation: none !important;
   }
 }

@@ -1842,7 +1842,8 @@ async function startServer() {
       (reason === "GPS_DISABLED" ||
         reason === "MOCK_GPS" ||
         reason === "TIME_TAMPER" ||
-        reason === "GPS_TELEPORT");
+        reason === "GPS_TELEPORT" ||
+        reason === "INACTIVITY_TIMEOUT");
     const lat = Number(body.latitude ?? 0);
     const lng = Number(body.longitude ?? 0);
     const accuracy = Number(body.accuracy ?? 50);
@@ -2020,7 +2021,9 @@ async function startServer() {
             ? "ফেক/মক GPS শনাক্ত হওয়ায় অটো চেক-আউট"
             : reason === "GPS_TELEPORT"
               ? "অস্বাভাবিক GPS টেলিপোর্টে অটো চেক-আউট"
-              : "ফোনের ঘড়ি পরিবর্তনের কারণে অটো চেক-আউট";
+              : reason === "INACTIVITY_TIMEOUT"
+                ? "৩ ঘণ্টা নিষ্ক্রিয়তা ও ফেস ভেরিফিকেশন না করায় অটো চেক-আউট"
+                : "ফোনের ঘড়ি পরিবর্তনের কারণে অটো চেক-আউট";
       activeLog.notes = appendServerIntegrityFlag(
         `${activeLog.notes ? `${activeLog.notes} · ` : ""}${reasonText}`,
         reason
@@ -2164,6 +2167,22 @@ async function startServer() {
         if (Number.isFinite(dist)) {
           activeLog.distanceMeters = Math.max(0, Math.round(dist));
         }
+      }
+      if (body.presenceVerified) {
+        const methodLabel =
+          body.verificationMethod === "FALLBACK_GPS" ? "GPS + পিন চেক" : "লাইভ ফেস + GPS যাচাই";
+        activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${methodLabel} সম্পন্ন`;
+        recordAudit(
+          db,
+          {
+            action: "PRESENCE_FACE_VERIFIED",
+            actorId: user.id,
+            actorName: user.name,
+            actorRole: user.role,
+            detail: `${user.name} completed live presence verification (${methodLabel})`,
+          },
+          shopId
+        );
       }
       saveDb(db);
       res.json({ ok: true, updatedAt: now });

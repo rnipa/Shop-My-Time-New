@@ -2635,7 +2635,7 @@ export const localShopEngine = {
       eventTimestampMs?: number;
       passive?: boolean;
       allowAfterManualOut?: boolean;
-      reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT";
+      reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT" | "INACTIVITY_TIMEOUT";
     }
   ): { ok: boolean; isCheckedIn: boolean; distanceMeters: number; alreadyActive?: boolean } {
     const { uid, shopId } = verifyLocalToken(token);
@@ -2646,7 +2646,8 @@ export const localShopEngine = {
       (reason === "GPS_DISABLED" ||
         reason === "MOCK_GPS" ||
         reason === "TIME_TAMPER" ||
-        reason === "GPS_TELEPORT");
+        reason === "GPS_TELEPORT" ||
+        reason === "INACTIVITY_TIMEOUT");
 
     const lat = Number(input.latitude ?? 0);
     const lng = Number(input.longitude ?? 0);
@@ -2813,7 +2814,9 @@ export const localShopEngine = {
             ? "ফেক/মক GPS শনাক্ত হওয়ায় অটো চেক-আউট"
             : reason === "GPS_TELEPORT"
               ? "অস্বাভাবিক GPS টেলিপোর্টে অটো চেক-আউট"
-              : "ফোনের ঘড়ি পরিবর্তনের কারণে অটো চেক-আউট";
+              : reason === "INACTIVITY_TIMEOUT"
+                ? "৩ ঘণ্টা নিষ্ক্রিয়তা ও ফেস ভেরিফিকেশন না করায় অটো চেক-আউট"
+                : "ফোনের ঘড়ি পরিবর্তনের কারণে অটো চেক-আউট";
       activeLog.notes = appendIntegrityFlagToNotes(
         `${activeLog.notes ? `${activeLog.notes} · ` : ""}${reasonText}`,
         flag
@@ -3084,6 +3087,8 @@ export const localShopEngine = {
       accuracy?: number;
       isMocked?: boolean;
       clientTimestampMs?: number;
+      presenceVerified?: boolean;
+      verificationMethod?: "LIVE_FACE_GPS" | "FALLBACK_GPS";
     }
   ): { ok: boolean; updatedAt: number; autoCheckedOut?: boolean; cheatAction?: string } {
     const { uid, shopId } = verifyLocalToken(token);
@@ -3168,6 +3173,22 @@ export const localShopEngine = {
         }
       } else if (typeof input?.distanceMeters === "number" && Number.isFinite(input.distanceMeters)) {
         activeLog.distanceMeters = Math.max(0, Math.round(input.distanceMeters));
+      }
+      if (input?.presenceVerified) {
+        const methodLabel =
+          input.verificationMethod === "FALLBACK_GPS" ? "GPS + পিন চেক" : "লাইভ ফেস + GPS যাচাই";
+        activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${methodLabel} সম্পন্ন`;
+        recordAudit(
+          db,
+          {
+            action: "PRESENCE_FACE_VERIFIED",
+            actorId: user.id,
+            actorName: user.name,
+            actorRole: user.role,
+            detail: `${user.name} completed live presence verification (${methodLabel})`,
+          },
+          shopId
+        );
       }
       saveLocalDb(db);
       return { ok: true, updatedAt: now };

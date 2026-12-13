@@ -6,7 +6,8 @@ export type IntegrityFlag =
   | "TIME_TAMPER"
   | "GPS_TELEPORT"
   | "SIGNAL_LOST"
-  | "OUT_OF_ZONE";
+  | "OUT_OF_ZONE"
+  | "INACTIVITY_TIMEOUT";
 
 export interface GpsValidationResult {
   valid: boolean;
@@ -341,6 +342,7 @@ const VALID_FLAGS: IntegrityFlag[] = [
   "GPS_TELEPORT",
   "SIGNAL_LOST",
   "OUT_OF_ZONE",
+  "INACTIVITY_TIMEOUT",
 ];
 
 export function appendIntegrityFlagToNotes(
@@ -388,6 +390,7 @@ export function formatIntegrityFlagLabel(flag: string, lang: "en" | "bn" = "bn")
     GPS_TELEPORT: "GPS টেলিপোর্ট",
     SIGNAL_LOST: "সিগন্যাল বিচ্ছিন্ন",
     OUT_OF_ZONE: "জোনের বাইরে",
+    INACTIVITY_TIMEOUT: "৩ ঘণ্টা নিষ্ক্রিয়",
   };
   const en: Record<string, string> = {
     GPS_DISABLED: "GPS Turned Off",
@@ -396,6 +399,7 @@ export function formatIntegrityFlagLabel(flag: string, lang: "en" | "bn" = "bn")
     GPS_TELEPORT: "GPS Teleport",
     SIGNAL_LOST: "Signal Lost",
     OUT_OF_ZONE: "Out of Zone",
+    INACTIVITY_TIMEOUT: "3h Inactivity",
   };
   return (lang === "bn" ? bn[flag] : en[flag]) || flag;
 }

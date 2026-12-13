@@ -517,7 +517,7 @@ export async function employeeAutoAttendanceApi(
     eventTimestampMs?: number;
     passive?: boolean;
     allowAfterManualOut?: boolean;
-    reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT";
+    reason?: "GEOFENCE_EXIT" | "GPS_DISABLED" | "MOCK_GPS" | "TIME_TAMPER" | "GPS_TELEPORT" | "INACTIVITY_TIMEOUT";
   }
 ): Promise<{ ok: boolean; isCheckedIn: boolean; distanceMeters: number; alreadyActive?: boolean }> {
   return apiFetch("/api/v2/employee/auto-attendance", {
@@ -539,6 +539,8 @@ export async function recordEmployeeHeartbeatApi(
     accuracy?: number;
     isMocked?: boolean;
     clientTimestampMs?: number;
+    presenceVerified?: boolean;
+    verificationMethod?: "LIVE_FACE_GPS" | "FALLBACK_GPS";
   }
 ): Promise<{ ok: boolean; updatedAt: number; autoCheckedOut?: boolean; cheatAction?: string }> {
   return apiFetch("/api/v2/employee/heartbeat", {
