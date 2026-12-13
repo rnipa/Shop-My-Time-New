@@ -10,7 +10,7 @@ export const OfflineIndicator: React.FC<{ lang: LanguageCode }> = ({ lang }) => 
   return (
     <div
       role="alert"
-      className="sticky top-0 z-[70] bg-rose-600 border-b border-rose-700 px-4 py-2.5 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-md no-print"
+      className="sticky top-0 z-[70] bg-rose-600 border-b border-rose-700 px-4 pb-2.5 pt-[calc(0.625rem+var(--stm-safe-top))] text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-md no-print"
     >
       <WifiOff className="w-4 h-4 shrink-0" />
       <span className="text-center leading-snug">
@@ -34,8 +34,12 @@ export const PWAInstallButton: React.FC<{
     filename: string;
   } | null>(null);
 
+  const isNativeApk =
+    typeof window !== "undefined" &&
+    Boolean((window as unknown as { AndroidBridge?: { isNativeApp?: () => boolean } }).AndroidBridge?.isNativeApp?.());
+
   useEffect(() => {
-    if (isInstalled || isIOS) return;
+    if (isInstalled || isIOS || isNativeApk) return;
     let active = true;
     fetch("/api/android-project/apk-info")
       .then((r) => (r.ok ? r.json() : null))
@@ -46,9 +50,9 @@ export const PWAInstallButton: React.FC<{
     return () => {
       active = false;
     };
-  }, [isInstalled, isIOS]);
+  }, [isInstalled, isIOS, isNativeApk]);
 
-  if (isInstalled) return null;
+  if (isInstalled || isNativeApk) return null;
 
   const handleClick = async () => {
     if (canNativeInstall) {

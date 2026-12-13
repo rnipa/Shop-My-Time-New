@@ -11,6 +11,7 @@
     --stm-mint: #34d399;
     --stm-surface-light: #f8fafc;
     --stm-surface-dark: #090d12;
+    --stm-safe-top: env(safe-area-inset-top, 0px);
   }
 
   body {

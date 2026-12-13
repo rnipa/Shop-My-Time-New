@@ -216,6 +216,39 @@ export function dismissMultipleNoticeIds(scopeKey: string, noticeIds: string[]):
   return next;
 }
 
+const DISMISSED_REQUEST_PREFIX = "stm_dismissed_requests_v1_";
+
+export function getDismissedRequestIds(scopeKey: string): string[] {
+  try {
+    const raw = localStorage.getItem(`${DISMISSED_REQUEST_PREFIX}${scopeKey}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function dismissRequestId(scopeKey: string, reqId: string): string[] {
+  const next = Array.from(new Set([reqId, ...getDismissedRequestIds(scopeKey)])).slice(0, 150);
+  try {
+    localStorage.setItem(`${DISMISSED_REQUEST_PREFIX}${scopeKey}`, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function dismissMultipleRequestIds(scopeKey: string, reqIds: string[]): string[] {
+  const next = Array.from(new Set([...reqIds, ...getDismissedRequestIds(scopeKey)])).slice(0, 200);
+  try {
+    localStorage.setItem(`${DISMISSED_REQUEST_PREFIX}${scopeKey}`, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
 function appendAlertHistory(entry: AlertLogEntry) {
   const existing = getAlertHistory();
   const next = [entry, ...existing].slice(0, 40);
@@ -363,6 +396,7 @@ export function getLocalizedReminderCopy(
 interface NativeAndroidBridge {
   isNativeApp?: () => boolean;
   hasNativeBackgroundService?: () => boolean;
+  hasNativeInsetsApplied?: () => boolean;
   hasNotificationPermission?: () => boolean;
   requestNotificationPermission?: () => void;
   hasBackgroundLocationPermission?: () => boolean;

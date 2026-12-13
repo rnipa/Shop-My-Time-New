@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { ArrowRight, Check, Compass, Download, Lock, MapPin, ShieldCheck, Smartphone, Store } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowRight, Check, Compass, Lock, MapPin, ShieldCheck, Store } from "lucide-react";
 import { putItem, uid } from "../db/indexedDb";
 import { AppPreferences, GoalSettings, Shop } from "../types/domain";
 import { hashPin } from "../utils/dhakaTime";
@@ -84,18 +84,6 @@ export const OnboardingFlow: React.FC<{
   );
   const [slideIdx, setSlideIdx] = useState(0);
   const [lang, setLang] = useState<"bn" | "en">(prefs.language);
-  const [apkInfo, setApkInfo] = useState<{
-    available: boolean;
-    sizeBytes: number;
-    filename: string;
-  } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/android-project/apk-info")
-      .then((r) => r.json())
-      .then((d) => setApkInfo(d))
-      .catch(() => {});
-  }, []);
 
   const [shopName, setShopName] = useState(shop?.name ?? "");
   const [shopAddress, setShopAddress] = useState(shop?.address ?? "");
@@ -239,7 +227,7 @@ export const OnboardingFlow: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center p-4 sm:p-8">
+    <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center p-4 pt-[calc(1rem+var(--stm-safe-top))] sm:p-8 sm:pt-[calc(2rem+var(--stm-safe-top))]">
       <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 sm:p-8 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -515,32 +503,6 @@ export const OnboardingFlow: React.FC<{
           </div>
         )}
       </div>
-
-      {apkInfo?.available && (
-        <div className="w-full max-w-xl mt-4 rounded-2xl border border-emerald-500/30 bg-white dark:bg-[#111714] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-              <Smartphone className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                {apkInfo.filename}
-              </div>
-              <div className="text-[11px] text-zinc-500 font-mono-tabular">
-                {(apkInfo.sizeBytes / (1024 * 1024)).toFixed(2)} MB · Android Debug APK
-              </div>
-            </div>
-          </div>
-          <a
-            href="/api/android-project/apk"
-            download="SHOP-TIME-MASTER-v2.0.0.apk"
-            className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            <span>{lang === "bn" ? "APK ডাউনলোড" : "Download APK"}</span>
-          </a>
-        </div>
-      )}
     </div>
   );
 };

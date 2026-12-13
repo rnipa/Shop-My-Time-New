@@ -240,7 +240,7 @@ export const LocationGateOverlay: React.FC<LocationGateOverlayProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#070B0E] text-slate-100 flex items-center justify-center p-5">
+    <div className="min-h-screen bg-[#070B0E] text-slate-100 flex items-center justify-center p-5 pt-[calc(1.25rem+var(--stm-safe-top))]">
       <div className="w-full max-w-md rounded-3xl border border-rose-500/35 bg-[#0E1419] p-6 sm:p-7 space-y-5 shadow-2xl">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 flex items-center justify-center shrink-0">

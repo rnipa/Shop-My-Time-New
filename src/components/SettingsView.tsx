@@ -5,7 +5,6 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
-  Code2,
   Compass,
   DatabaseBackup,
   Download,
@@ -58,13 +57,13 @@ export const SettingsView: React.FC<{
   goalSettings: GoalSettings;
   notifications: NotificationSetting[];
   reasons: OutsideReason[];
-  initialSubTab?: "GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP" | "ANDROID";
+  initialSubTab?: "GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP";
   onRefresh: () => Promise<void>;
 }> = ({ shop, prefs, goalSettings, notifications, reasons, initialSubTab, onRefresh }) => {
   const lang = prefs.language;
   const nf = prefs.numberFormat;
 
-  const [subTab, setSubTab] = useState<"GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP" | "ANDROID">(
+  const [subTab, setSubTab] = useState<"GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP">(
     initialSubTab ?? "GOALS"
   );
 
@@ -90,16 +89,6 @@ export const SettingsView: React.FC<{
   // Backup / wipe state
   const [backupMsg, setBackupMsg] = useState("");
   const [wipeStep, setWipeStep] = useState(0);
-
-  // Android source & APK viewer
-  const [androidFiles, setAndroidFiles] = useState<string[]>([]);
-  const [selectedAndroidFile, setSelectedAndroidFile] = useState<string>("");
-  const [androidFileContent, setAndroidFileContent] = useState<string>("");
-  const [apkInfo, setApkInfo] = useState<{
-    available: boolean;
-    sizeBytes: number;
-    filename: string;
-  } | null>(null);
 
   // Working Hours & Goals form
   const [dailyHours, setDailyHours] = useState(String(Math.round((goalSettings.dailyMinutes / 60) * 10) / 10));
@@ -203,38 +192,6 @@ export const SettingsView: React.FC<{
     setNewReasonBn("");
     setNewReasonEn("");
     await onRefresh();
-  };
-
-  useEffect(() => {
-    if (subTab === "ANDROID") {
-      fetch("/api/android-project/apk-info")
-        .then((r) => r.json())
-        .then((d) => setApkInfo(d))
-        .catch(() => {});
-      if (androidFiles.length === 0) {
-        fetch("/api/android-project/tree")
-          .then((r) => r.json())
-          .then((d) => {
-            const list = Array.isArray(d.files) ? d.files : [];
-            setAndroidFiles(list);
-            if (list.length > 0) {
-              loadAndroidFile(list[0]);
-            }
-          })
-          .catch(() => {});
-      }
-    }
-  }, [subTab]);
-
-  const loadAndroidFile = async (filePath: string) => {
-    setSelectedAndroidFile(filePath);
-    try {
-      const res = await fetch(`/api/android-project/file?path=${encodeURIComponent(filePath)}`);
-      const d = await res.json();
-      setAndroidFileContent(d.content ?? "");
-    } catch {
-      setAndroidFileContent("// Failed to load file");
-    }
   };
 
   const updatePref = async (patch: Partial<AppPreferences>) => {
@@ -390,12 +347,12 @@ export const SettingsView: React.FC<{
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-          {lang === "bn" ? "সেটিংস ও অ্যান্ড্রয়েড প্রজেক্ট" : "Settings & Android Studio Project"}
+          {lang === "bn" ? "সেটিংস ও অ্যাপ কনফিগারেশন" : "Settings & App Configuration"}
         </h1>
         <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
           {lang === "bn"
-            ? "ভাষা, থিম, জিওফেন্স, নোটিফিকেশন, পিন লক এবং নেটিভ Kotlin সোর্স কোড।"
-            : "Language, theme, geofencing, notifications, PIN lock, backup, and native Kotlin source."}
+            ? "কর্মঘণ্টা, ভাষা, থিম, জিওফেন্স, নোটিফিকেশন, পিন লক এবং ব্যাকআপ।"
+            : "Working hours, language, theme, geofencing, notifications, PIN lock, and backup."}
         </p>
       </div>
 
@@ -408,7 +365,6 @@ export const SettingsView: React.FC<{
             ["LOCATION", lang === "bn" ? "দোকান ও জিপিএস" : "Shop & GPS", MapPin],
             ["NOTIFICATIONS", lang === "bn" ? "নোটিফিকেশন" : "Notifications", Bell],
             ["BACKUP", lang === "bn" ? "ব্যাকআপ ও রিসেট" : "Backup & Data", DatabaseBackup],
-            ["ANDROID", lang === "bn" ? "Android সোর্স" : "Android Source", Code2],
           ] as const
         ).map(([key, label, Icon]) => (
           <button
@@ -1391,75 +1347,6 @@ export const SettingsView: React.FC<{
                 </button>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {subTab === "ANDROID" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold">
-                {lang === "bn"
-                  ? "নেটিভ Android Studio Kotlin প্রজেক্ট"
-                  : "Native Android Studio Kotlin Project"}
-              </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                {lang === "bn"
-                  ? "Jetpack Compose, Room DB, Hilt DI, Geofencing API ও WorkManager সহ সম্পূর্ণ প্রজেক্ট ডাউনলোড করুন।"
-                  : "Complete Kotlin + Jetpack Compose + Room + Hilt + Geofencing source tree ready for Android Studio."}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {apkInfo?.available && (
-                <a
-                  href="/api/android-project/apk"
-                  download="SHOP-TIME-MASTER-v2.0.0.apk"
-                  className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>
-                    {lang === "bn" ? "Debug APK ডাউনলোড" : "Download Debug APK"} (
-                    {(apkInfo.sizeBytes / (1024 * 1024)).toFixed(2)} MB)
-                  </span>
-                </a>
-              )}
-              <a
-                href="/api/android-project/download"
-                download="ShopTimeMaster-AndroidStudio.zip"
-                className="min-h-[44px] px-4 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold inline-flex items-center gap-2 shrink-0"
-              >
-                <Download className="w-4 h-4" />
-                <span>{lang === "bn" ? "সোর্স ZIP" : "Source ZIP"}</span>
-              </a>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 max-h-96 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800">
-              {androidFiles.map((file) => (
-                <button
-                  key={file}
-                  type="button"
-                  onClick={() => loadAndroidFile(file)}
-                  className={`w-full text-left px-3 py-2 text-xs font-mono-tabular truncate transition-colors ${
-                    selectedAndroidFile === file
-                      ? "bg-emerald-500/15 text-emerald-500 font-semibold"
-                      : "hover:bg-zinc-100 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400"
-                  }`}
-                >
-                  {file}
-                </button>
-              ))}
-            </div>
-            <div className="lg:col-span-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#090D0B] p-4 max-h-96 overflow-auto">
-              <div className="text-xs font-mono-tabular text-emerald-500 mb-2">
-                {selectedAndroidFile || "Select a file"}
-              </div>
-              <pre className="text-[11px] font-mono-tabular text-zinc-800 dark:text-zinc-300 whitespace-pre-wrap break-words">
-                {androidFileContent}
-              </pre>
-            </div>
           </div>
         </div>
       )}

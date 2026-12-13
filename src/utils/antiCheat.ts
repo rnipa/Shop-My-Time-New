@@ -165,6 +165,18 @@ export function validateGpsSample(
     };
   }
 
+  // Reject stale/cached GPS fixes older than 3 minutes (replay defense)
+  if (sampleTimestampMs > 1_600_000_000_000) {
+    const ageMs = Date.now() - sampleTimestampMs;
+    if (ageMs > 180_000 && ageMs < 86_400_000) {
+      return {
+        valid: false,
+        reason: "SIGNAL_LOST",
+        message: "পুরনো বা ক্যাশ করা GPS লোকেশন গ্রহণযোগ্য নয়। লাইভ GPS রিফ্রেশ করুন।",
+      };
+    }
+  }
+
   // Some mock GPS apps hardcode exact integer or suspiciously high speed jumps
   if (typeof speedMps === "number" && Number.isFinite(speedMps) && speedMps > 65) {
     return {

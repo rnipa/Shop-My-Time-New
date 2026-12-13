@@ -58,8 +58,11 @@ import {
 import {
   consumeNativeBackgroundEvents,
   dismissMultipleNoticeIds,
+  dismissMultipleRequestIds,
   dismissNoticeId,
+  dismissRequestId,
   getDismissedNoticeIds,
+  getDismissedRequestIds,
   getNativeBackgroundStatus,
   getSystemNotificationPermission,
   requestNativeBackgroundSetup,
@@ -134,6 +137,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<string[]>(() =>
     getDismissedNoticeIds(currentUser.id)
   );
+  const [dismissedRequestIds, setDismissedRequestIds] = useState<string[]>(() =>
+    getDismissedRequestIds(currentUser.id)
+  );
 
   // Firebase Cloud Live Sync state
   const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
@@ -197,6 +203,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
   useEffect(() => {
     setDismissedNoticeIds(getDismissedNoticeIds(currentUser.id));
+    setDismissedRequestIds(getDismissedRequestIds(currentUser.id));
   }, [currentUser.id]);
 
   useEffect(() => {
@@ -1595,7 +1602,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D12] text-[#0B162C] dark:text-slate-100 flex flex-col">
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 no-print">
+      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
             <UserCheck className="w-5 h-5" />
@@ -2558,66 +2565,117 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 {lang === "bn" ? "আবেদন জমা দিন" : "Submit Request"}
               </button>
 
-              {requests.length > 0 && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 max-h-60 overflow-y-auto">
-                  {requests.map((r) => (
-                    <div key={r.id} className="text-xs flex items-center justify-between gap-2 py-1.5">
-                      <div className="min-w-0">
-                        <div className="font-semibold truncate">
-                          <span className="font-mono-tabular text-slate-500 mr-1.5">{r.requestCode}</span>
-                          {r.title}
-                        </div>
-                        {r.adminReply && <div className="text-[11px] text-slate-500 truncate">{r.adminReply}</div>}
-                        {r.history && r.history.length > 0 && (
-                          <div className="text-[10px] font-mono-tabular text-slate-400">
-                            {r.history.map((h) => `${h.action} (${h.actorName})`).join(" → ")}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`font-bold shrink-0 ${
-                            r.status === "APPROVED"
-                              ? "text-emerald-600 dark:text-[#34D399]"
-                              : r.status === "REJECTED"
-                                ? "text-rose-500"
-                                : "text-amber-500"
-                          }`}
+              {(() => {
+                const visibleRequests = requests.filter(
+                  (r) => !dismissedRequestIds.includes(r.id)
+                );
+                const handledIds = visibleRequests
+                  .filter((r) => r.status !== "PENDING")
+                  .map((r) => r.id);
+                if (visibleRequests.length === 0) return null;
+                return (
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {lang === "bn" ? "আপনার আবেদনসমূহ" : "Your Applications"}
+                      </span>
+                      {handledIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = dismissMultipleRequestIds(currentUser.id, handledIds);
+                            setDismissedRequestIds(next);
+                            onToast(
+                              lang === "bn"
+                                ? "নিষ্পত্তিকৃত আবেদন তালিকা থেকে মুছে ফেলা হয়েছে।"
+                                : "Handled requests cleared from list."
+                            );
+                          }}
+                          className="px-2 py-0.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-[10px] font-bold inline-flex items-center gap-1"
                         >
-                          {r.status}
-                        </span>
-                        {r.status === "PENDING" && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                try {
-                                  await cancelEmployeeRequestApi(token, r.id);
+                          <Trash2 className="w-3 h-3" />
+                          <span>{lang === "bn" ? "পুরনো মুছুন" : "Clear Handled"}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {visibleRequests.map((r) => (
+                        <div key={r.id} className="text-xs flex items-center justify-between gap-2 py-1.5">
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              <span className="font-mono-tabular text-slate-500 mr-1.5">{r.requestCode}</span>
+                              {r.title}
+                            </div>
+                            {r.adminReply && <div className="text-[11px] text-slate-500 truncate">{r.adminReply}</div>}
+                            {r.history && r.history.length > 0 && (
+                              <div className="text-[10px] font-mono-tabular text-slate-400">
+                                {r.history.map((h) => `${h.action} (${h.actorName})`).join(" → ")}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`font-bold shrink-0 ${
+                                r.status === "APPROVED"
+                                  ? "text-emerald-600 dark:text-[#34D399]"
+                                  : r.status === "REJECTED"
+                                    ? "text-rose-500"
+                                    : "text-amber-500"
+                              }`}
+                            >
+                              {r.status}
+                            </span>
+                            {r.status === "PENDING" ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await cancelEmployeeRequestApi(token, r.id);
+                                    onToast(
+                                      lang === "bn"
+                                        ? "আবেদন সফলভাবে তুলে নেওয়া হয়েছে।"
+                                        : "Request withdrawn successfully."
+                                    );
+                                    await onRefresh();
+                                    void syncToCloudNow().catch(() => undefined);
+                                  } catch (err) {
+                                    onToast(err instanceof Error ? err.message : "Failed to withdraw");
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{lang === "bn" ? "তুলে নিন" : "Withdraw"}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = dismissRequestId(currentUser.id, r.id);
+                                  setDismissedRequestIds(next);
                                   onToast(
                                     lang === "bn"
-                                      ? "আবেদন সফলভাবে তুলে নেওয়া হয়েছে।"
-                                      : "Request withdrawn successfully."
+                                      ? "আবেদনটি তালিকা থেকে মুছে ফেলা হয়েছে।"
+                                      : "Application removed from list."
                                   );
-                                  await onRefresh();
-                                  void syncToCloudNow().catch(() => undefined);
-                                } catch (err) {
-                                  onToast(err instanceof Error ? err.message : "Failed to withdraw");
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}
-                            className="px-2 py-1 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>{lang === "bn" ? "তুলে নিন" : "Withdraw"}</span>
-                          </button>
-                        )}
-                      </div>
+                                }}
+                                className="px-2 py-1 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{lang === "bn" ? "মুছুন" : "Remove"}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
             </form>
 
             {/* SOS + Notices */}

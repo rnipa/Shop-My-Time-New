@@ -103,7 +103,7 @@ export default function App() {
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<MainTab>("TEAM");
   const [analyticsSubTab, setAnalyticsSubTab] = useState<"REPORTS" | "INCOME" | "GOALS" | "COACH" | "EXPORT" | undefined>(undefined);
-  const [settingsSubTab, setSettingsSubTab] = useState<"GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP" | "ANDROID" | undefined>(undefined);
+  const [settingsSubTab, setSettingsSubTab] = useState<"GOALS" | "GENERAL" | "LOCATION" | "NOTIFICATIONS" | "BACKUP" | undefined>(undefined);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [shops, setShops] = useState<Shop[]>([]);
@@ -950,7 +950,7 @@ export default function App() {
     <LocationGateOverlay lang={lang}>
       <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0D1310] p-5 justify-between sticky top-0 h-screen no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0D1310] p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
         <div className="space-y-6">
           <div className="flex items-center justify-between gap-2 px-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1024,7 +1024,7 @@ export default function App() {
         <OfflineIndicator lang={lang} />
 
         {/* Mobile Compact Top App Bar (PWA Install + Alert Bell) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-white/95 dark:bg-[#0D1310]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 no-print">
+        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 bg-white/95 dark:bg-[#0D1310]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
               <Store className="w-4 h-4" />

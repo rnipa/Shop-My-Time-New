@@ -5,9 +5,20 @@ import { ApkAuthBridge } from "./components/ApkAuthBridge.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import "./index.css";
 
-const isNativeApk = Boolean(
-  (window as unknown as { AndroidBridge?: { isNativeApp?: () => boolean } }).AndroidBridge?.isNativeApp?.()
-);
+const bridge = (
+  window as unknown as {
+    AndroidBridge?: {
+      isNativeApp?: () => boolean;
+      hasNativeInsetsApplied?: () => boolean;
+    };
+  }
+).AndroidBridge;
+
+const isNativeApk = Boolean(bridge?.isNativeApp?.());
+
+if (isNativeApk && !bridge?.hasNativeInsetsApplied?.()) {
+  document.documentElement.style.setProperty("--stm-safe-top", "max(env(safe-area-inset-top, 0px), 34px)");
+}
 
 if (!isNativeApk) {
   registerSW({

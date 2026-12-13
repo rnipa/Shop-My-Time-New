@@ -274,23 +274,6 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
                 </button>
               </div>
             )}
-
-            {!isNativeApk && (
-              <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 text-center">
-                <a
-                  href="/api/android-project/apk"
-                  download="SHOP-TIME-MASTER-v2.0.0.apk"
-                  className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-md"
-                >
-                  <span>{lang === "bn" ? "📥 নতুন আপডেট করা Android APK (v2.0.0) ডাউনলোড করুন" : "📥 Download Updated Android APK v2.0.0"}</span>
-                </a>
-                <p className="text-[11px] text-zinc-500 mt-1.5">
-                  {lang === "bn"
-                    ? "আপনার ফোনে ইনস্টল করার জন্য নতুন APK ফাইলটি সরাসরি ডাউনলোড করুন।"
-                    : "Download the updated APK file to install directly on your Android device."}
-                </p>
-              </div>
-            )}
           </div>
         </div>
       </div>

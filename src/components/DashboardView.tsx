@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   Clock,
-  Download,
   LogIn,
   LogOut,
   Plus,
-  Smartphone,
   Target,
   TrendingUp,
   Wallet,
@@ -86,19 +84,6 @@ export const DashboardView: React.FC<{
   const dict = t(prefs.language);
   const nf = prefs.numberFormat;
   const lang = prefs.language;
-
-  const [apkInfo, setApkInfo] = useState<{
-    available: boolean;
-    sizeBytes: number;
-    filename: string;
-  } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/android-project/apk-info")
-      .then((r) => r.json())
-      .then((d) => setApkInfo(d))
-      .catch(() => {});
-  }, []);
 
   const presenceMin = todayMetrics?.presenceMinutes ?? 0;
   const busOutMin = todayMetrics?.businessOutsideMinutes ?? 0;
@@ -557,34 +542,6 @@ export const DashboardView: React.FC<{
           </div>
         </div>
       </div>
-
-      {apkInfo?.available && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-white dark:bg-[#111714] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-              <Smartphone className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                {lang === "bn"
-                  ? "অ্যান্ড্রয়েড নেটিভ Debug APK প্রস্তুত"
-                  : "Android Native Debug APK Ready"}
-              </div>
-              <div className="text-xs text-zinc-500 font-mono-tabular">
-                {apkInfo.filename} · {(apkInfo.sizeBytes / (1024 * 1024)).toFixed(2)} MB
-              </div>
-            </div>
-          </div>
-          <a
-            href="/api/android-project/apk"
-            download="SHOP-TIME-MASTER-v2.0.0.apk"
-            className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            <span>{lang === "bn" ? "APK ডাউনলোড করুন" : "Download APK"}</span>
-          </a>
-        </div>
-      )}
     </div>
   );
 };

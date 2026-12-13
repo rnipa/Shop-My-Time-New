@@ -1204,7 +1204,7 @@ export const localShopEngine = {
     const newPassword = typeof input.newPassword === "string" ? input.newPassword : "";
 
     if (!userId || !verifyText) {
-      throw new Error("User ID and registered Mobile Number or Shop Code are required.");
+      throw new Error("User ID and registered Mobile Number or Email are required.");
     }
 
     const db = loadLocalDb();
@@ -1224,13 +1224,41 @@ export const localShopEngine = {
     }
 
     const inputDigits = digitsOnly(verifyText);
-    const phoneMatch =
-      inputDigits.length >= 6 &&
-      (digitsOnly(user.phone).endsWith(inputDigits) || digitsOnly(shop.phone).endsWith(inputDigits));
-    const codeMatch = verifyText.trim().toUpperCase() === shop.shopCode.toUpperCase();
+    const userPhoneDigits = digitsOnly(user.phone);
+    const shopPhoneDigits = digitsOnly(shop.phone);
+    const shopEmailNorm = (shop.email || "").trim().toLowerCase();
 
-    if (!phoneMatch && !codeMatch) {
-      throw new Error("Verification failed. Mobile number or Shop Code does not match.");
+    if (portal === "ADMIN") {
+      const hasRegisteredContact =
+        userPhoneDigits.length >= 6 || shopPhoneDigits.length >= 6 || shopEmailNorm.length >= 3;
+      const phoneMatch =
+        inputDigits.length >= 6 &&
+        ((userPhoneDigits.length >= 6 && userPhoneDigits.endsWith(inputDigits)) ||
+          (shopPhoneDigits.length >= 6 && shopPhoneDigits.endsWith(inputDigits)));
+      const emailMatch =
+        shopEmailNorm.length >= 3 && verifyText.trim().toLowerCase() === shopEmailNorm;
+      const legacyCodeFallback =
+        !hasRegisteredContact && verifyText.trim().toUpperCase() === shop.shopCode.toUpperCase();
+
+      if (!phoneMatch && !emailMatch && !legacyCodeFallback) {
+        throw new Error(
+          "Verification failed. Registered Owner Mobile Number or Email does not match."
+        );
+      }
+    } else {
+      const hasEmpPhone = userPhoneDigits.length >= 6;
+      const hasAnyPhone = hasEmpPhone || shopPhoneDigits.length >= 6;
+      const phoneMatch =
+        inputDigits.length >= 6 &&
+        (hasEmpPhone
+          ? userPhoneDigits.endsWith(inputDigits)
+          : shopPhoneDigits.length >= 6 && shopPhoneDigits.endsWith(inputDigits));
+      const legacyCodeFallback =
+        !hasAnyPhone && verifyText.trim().toUpperCase() === shop.shopCode.toUpperCase();
+
+      if (!phoneMatch && !legacyCodeFallback) {
+        throw new Error("Verification failed. Registered Mobile Number does not match.");
+      }
     }
 
     if (portal === "ADMIN") {

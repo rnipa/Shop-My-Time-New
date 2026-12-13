@@ -42,7 +42,7 @@ export const SplashIntroScreen: React.FC<SplashIntroScreenProps> = ({
           setStage("EXITING");
         }
       }}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 select-none transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 pt-[var(--stm-safe-top)] select-none transition-opacity duration-300 ${
         stage === "LOGO" ? "bg-[#070B0E]" : "bg-black"
       } ${stage === "EXITING" ? "opacity-0 pointer-events-none" : "opacity-100"}`}
     >

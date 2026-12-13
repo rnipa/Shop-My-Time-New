@@ -616,6 +616,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [replyByReq, setReplyByReq] = useState<Record<string, string>>({});
   const [reqFilter, setReqFilter] = useState<"ALL" | "PENDING" | "HANDLED">("ALL");
   const [confirmClearRequests, setConfirmClearRequests] = useState(false);
+  const [confirmClearNotices, setConfirmClearNotices] = useState(false);
   const [confirmDeleteReqId, setConfirmDeleteReqId] = useState<string | null>(null);
   const [noticeTarget, setNoticeTarget] = useState("ALL");
   const [noticeCat, setNoticeCat] = useState<NoticeCategory>("MOTIVATION");
@@ -1368,7 +1369,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D12] text-[#0B162C] dark:text-slate-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B162C] p-5 justify-between sticky top-0 h-screen no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B162C] p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
@@ -1376,8 +1377,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-sm font-extrabold tracking-tight truncate">{shop.name}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular truncate">
-                {shop.shopCode} · Admin
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {lang === "bn" ? "মালিক / অ্যাডমিন প্যানেল" : "Owner / Admin Portal"}
               </div>
             </div>
           </div>
@@ -1447,7 +1448,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 no-print">
+        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0">
               <Shield className="w-4 h-4" />
@@ -2995,35 +2996,33 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <span className={`text-xs font-bold ${r.status === "APPROVED" ? "text-emerald-600 dark:text-[#34D399]" : r.status === "REJECTED" ? "text-rose-500" : "text-amber-500"}`}>
                               {r.status}
                             </span>
-                            {r.status !== "PENDING" && (
-                              confirmDeleteReqId === r.id ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => void handleDeleteRequest(r.id)}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
-                                  >
-                                    {lang === "bn" ? "নিশ্চিত মুছুন" : "Delete"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteReqId(null)}
-                                    className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] text-slate-500"
-                                  >
-                                    {lang === "bn" ? "না" : "No"}
-                                  </button>
-                                </div>
-                              ) : (
+                            {confirmDeleteReqId === r.id ? (
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteReqId(r.id)}
-                                  title={lang === "bn" ? "আবেদন মুছুন" : "Remove request"}
-                                  className="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteRequest(r.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  {lang === "bn" ? "নিশ্চিত মুছুন" : "Delete"}
                                 </button>
-                              )
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteReqId(null)}
+                                  className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] text-slate-500"
+                                >
+                                  {lang === "bn" ? "না" : "No"}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteReqId(r.id)}
+                                title={lang === "bn" ? "আবেদন মুছুন" : "Remove request"}
+                                className="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
                         </div>
@@ -3208,38 +3207,94 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 </form>
 
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-3">
-                  <h3 className="text-sm font-bold">{lang === "bn" ? "সাম্প্রতিক নোটিশ ও SOS" : "Recent Notices & Employee SOS"}</h3>
-                  <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
-                    {notices.map((n) => (
-                      <div key={n.id} className="py-2.5 space-y-1 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={n.category === "SOS" || n.category === "URGENT" ? "font-bold text-rose-500" : "font-bold text-emerald-600 dark:text-[#34D399]"}>
-                            [{n.category}] {n.title}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono-tabular text-[11px] text-slate-500">{formatTimeDhaka(n.createdAt, lang, nf)}</span>
-                            <button
-                              type="button"
-                              title={lang === "bn" ? "ডিলিট" : "Delete"}
-                              onClick={async () => {
-                                await deleteNoticeAdminApi(token, n.id);
-                                if (firebaseUser) {
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold">{lang === "bn" ? "সাম্প্রতিক নোটিশ ও SOS" : "Recent Notices & Employee SOS"}</h3>
+                    {notices.length > 0 && (
+                      confirmClearNotices ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                for (const n of notices) {
+                                  await deleteNoticeAdminApi(token, n.id);
                                   cloudTrackerRef.current.notices.delete(n.id);
-                                  await deleteV3NoticeFromCloud(shop.id, n.id);
+                                  if (firebaseUser) {
+                                    await deleteV3NoticeFromCloud(shop.id, n.id).catch(() => undefined);
+                                  }
                                 }
-                                onToast(lang === "bn" ? "নোটিশ মুছে ফেলা হয়েছে।" : "Notice deleted.");
+                                setConfirmClearNotices(false);
+                                onToast(lang === "bn" ? "সব নোটিশ মুছে ফেলা হয়েছে।" : "All notices cleared.");
                                 await onRefresh();
-                              }}
-                              className="p-1 rounded text-slate-400 hover:text-rose-500 transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{lang === "bn" ? "নিশ্চিত মুছুন" : "Confirm"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearNotices(false)}
+                            className="min-h-[32px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] text-slate-500"
+                          >
+                            {lang === "bn" ? "না" : "No"}
+                          </button>
                         </div>
-                        <p className="text-slate-600 dark:text-slate-400">{n.body}</p>
-                      </div>
-                    ))}
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearNotices(true)}
+                          className="min-h-[32px] px-2.5 rounded-lg border border-rose-500/35 text-rose-500 hover:bg-rose-500/10 text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{lang === "bn" ? "সব মুছুন" : "Clear All"}</span>
+                        </button>
+                      )
+                    )}
                   </div>
+                  {notices.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-slate-500">
+                      {lang === "bn" ? "কোনো সাম্প্রতিক নোটিশ বা অ্যালার্ট নেই।" : "No recent notices."}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                      {notices.map((n) => (
+                        <div key={n.id} className="py-2.5 space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={n.category === "SOS" || n.category === "URGENT" ? "font-bold text-rose-500" : "font-bold text-emerald-600 dark:text-[#34D399]"}>
+                              [{n.category}] {n.title}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono-tabular text-[11px] text-slate-500">{formatTimeDhaka(n.createdAt, lang, nf)}</span>
+                              <button
+                                type="button"
+                                title={lang === "bn" ? "নোটিশ মুছুন" : "Delete notice"}
+                                onClick={async () => {
+                                  await deleteNoticeAdminApi(token, n.id);
+                                  if (firebaseUser) {
+                                    cloudTrackerRef.current.notices.delete(n.id);
+                                    await deleteV3NoticeFromCloud(shop.id, n.id);
+                                  }
+                                  onToast(lang === "bn" ? "নোটিশ মুছে ফেলা হয়েছে।" : "Notice deleted.");
+                                  await onRefresh();
+                                }}
+                                className="min-h-[30px] px-2 rounded-lg border border-rose-500/25 text-rose-500 hover:bg-rose-500/10 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{lang === "bn" ? "মুছুন" : "Delete"}</span>
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-400">{n.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -3426,34 +3481,6 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <span>{lang === "bn" ? "ব্যাকআপ ফাইল আপলোড (Restore)" : "Restore From JSON File"}</span>
                     <input type="file" accept="application/json" onChange={handleRestoreJsonFile} className="hidden" />
                   </label>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-6 space-y-4">
-                  <h2 className="text-base font-bold">{lang === "bn" ? "Android APK v3.0.0 ও দোকান কোড" : "Shop Code & Android APK v3.0.0"}</h2>
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-4 space-y-1 text-xs">
-                    <div className="text-slate-500">{lang === "bn" ? "দোকানের কোড (পাসওয়ার্ড রিকভারি)" : "Shop Code"}</div>
-                    <div className="text-lg font-extrabold font-mono-tabular text-emerald-600 dark:text-[#34D399]">{shop.shopCode}</div>
-                  </div>
-                  <a
-                    href="/api/android-project/apk"
-                    download="SHOP-TIME-MASTER-v3.0.0.apk"
-                    className="w-full min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>{lang === "bn" ? "নতুন Android APK v3.0.0" : "Download APK v3.0.0"}</span>
-                  </a>
-                  <a
-                    href="/api/android-project/download"
-                    download="ShopTimeMaster-AndroidStudio.zip"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-2"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>
-                      {lang === "bn"
-                        ? "GitHub / Android Studio সোর্স জিপ (Native সার্ভিস)"
-                        : "GitHub / Android Studio Zip (Native Service)"}
-                    </span>
-                  </a>
                 </div>
               </div>
             </div>

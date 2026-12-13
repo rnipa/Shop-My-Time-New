@@ -38,6 +38,9 @@ class AndroidBridge(
     fun hasNativeBackgroundService(): Boolean = true
 
     @JavascriptInterface
+    fun hasNativeInsetsApplied(): Boolean = true
+
+    @JavascriptInterface
     fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(

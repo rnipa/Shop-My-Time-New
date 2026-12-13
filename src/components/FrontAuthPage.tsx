@@ -86,7 +86,9 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
   const normalizedRegUserId = regUserId.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 48);
 
   const isNativeApk = Boolean(
-    (window as unknown as { AndroidBridge?: { isNativeApp?: () => boolean } }).AndroidBridge?.isNativeApp?.()
+    (window as unknown as { AndroidBridge?: { isNativeApp?: () => boolean } }).AndroidBridge?.isNativeApp?.() ||
+      (typeof window !== "undefined" &&
+        window.matchMedia?.("(display-mode: standalone)").matches)
   );
 
   const handleCaptureGps = () => {
@@ -261,7 +263,7 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D12] text-[#0B162C] dark:text-slate-100 flex flex-col">
       {/* Clean Top Bar */}
-      <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md">
+      <header className="w-full pt-[var(--stm-safe-top)] border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 animate-stm-float">
@@ -530,8 +532,8 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                               ? "আপনার দোকান ও মালিক অ্যাকাউন্ট তৈরি করুন"
                               : "Create an isolated shop workspace & owner account"
                             : lang === "bn"
-                              ? "দোকানের মোবাইল নম্বর বা শপ কোড যাচাই করে নতুন পাসওয়ার্ড দিন"
-                              : "Verify Shop Phone or Shop Code to set a new password"}
+                              ? "দোকানের নিবন্ধিত মোবাইল নম্বর বা ইমেইল যাচাই করে নতুন পাসওয়ার্ড দিন"
+                              : "Verify Registered Phone or Email to set a new password"}
                       </p>
                     </div>
                   </div>
@@ -901,14 +903,14 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                          {lang === "bn" ? "দোকানের মোবাইল নম্বর অথবা শপ কোড *" : "Registered Phone or Shop Code *"}
+                          {lang === "bn" ? "নিবন্ধিত মোবাইল নম্বর বা ইমেইল *" : "Registered Mobile Number or Email *"}
                         </label>
                         <input
                           type="text"
                           required
                           value={fpVerify}
                           onChange={(e) => setFpVerify(e.target.value)}
-                          placeholder="e.g. 017XXXXXXXX or STM-XXXX"
+                          placeholder="e.g. 017XXXXXXXX"
                           className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-sm font-mono-tabular"
                         />
                       </div>
@@ -1095,14 +1097,14 @@ export const FrontAuthPage: React.FC<FrontAuthPageProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                          {lang === "bn" ? "মোবাইল নম্বর অথবা এমপ্লয়ি কোড *" : "Registered Phone or Employee Code *"}
+                          {lang === "bn" ? "নিবন্ধিত মোবাইল নম্বর *" : "Registered Mobile Number *"}
                         </label>
                         <input
                           type="text"
                           required
                           value={fpVerify}
                           onChange={(e) => setFpVerify(e.target.value)}
-                          placeholder="017XXXXXXXX or EMP-101"
+                          placeholder="017XXXXXXXX"
                           className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-sm font-mono-tabular"
                         />
                       </div>
