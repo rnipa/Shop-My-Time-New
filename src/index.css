@@ -260,6 +260,220 @@
   transform-origin: left center;
 }
 
+@keyframes stmKamlaTorsoDig {
+  0%,
+  100% {
+    transform: rotate(-10deg) translateY(0px);
+  }
+  42% {
+    transform: rotate(-16deg) translateY(-2px);
+  }
+  65% {
+    transform: rotate(22deg) translateY(4px);
+  }
+  82% {
+    transform: rotate(14deg) translateY(2px);
+  }
+}
+
+@keyframes stmKamlaKodalSwing {
+  0%,
+  100% {
+    transform: rotate(-42deg);
+  }
+  40% {
+    transform: rotate(-64deg);
+  }
+  64% {
+    transform: rotate(34deg);
+  }
+  78% {
+    transform: rotate(22deg);
+  }
+}
+
+@keyframes stmKamlaLungiBounce {
+  0%,
+  100% {
+    transform: scaleY(1) skewX(0deg);
+  }
+  42% {
+    transform: scaleY(0.98) skewX(-2deg);
+  }
+  66% {
+    transform: scaleY(1.04) skewX(3deg);
+  }
+}
+
+@keyframes stmKamlaStrideLeft {
+  0%,
+  100% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(18deg);
+  }
+}
+
+@keyframes stmKamlaStrideRight {
+  0%,
+  100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(-16deg);
+  }
+}
+
+@keyframes stmKamlaDirtBurst {
+  0%,
+  58% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.4);
+  }
+  66% {
+    opacity: 1;
+    transform: translate(8px, -16px) scale(1);
+  }
+  92% {
+    opacity: 0.75;
+    transform: translate(18px, -6px) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(22px, 2px) scale(0.4);
+  }
+}
+
+@keyframes stmKamlaDirtBurstAlt {
+  0%,
+  58% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.4);
+  }
+  68% {
+    opacity: 1;
+    transform: translate(-10px, -18px) scale(1);
+  }
+  92% {
+    opacity: 0.65;
+    transform: translate(-18px, -4px) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-22px, 2px) scale(0.35);
+  }
+}
+
+@keyframes stmKamlaImpactPop {
+  0%,
+  58%,
+  90%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6) translateY(4px);
+  }
+  66%,
+  78% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-3px);
+  }
+}
+
+@keyframes stmKamlaSweat {
+  0%,
+  50% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.6);
+  }
+  62% {
+    opacity: 0.95;
+    transform: translate(-8px, -4px) scale(1);
+  }
+  90% {
+    opacity: 0;
+    transform: translate(-16px, 8px) scale(0.65);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes stmKamlaGamchaWave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes stmKamlaChaSteam {
+  0% {
+    opacity: 0;
+    transform: translateY(2px) scale(0.8);
+  }
+  50% {
+    opacity: 0.75;
+    transform: translateY(-5px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-11px) scale(1.1);
+  }
+}
+
+.animate-stm-kamla-torso {
+  animation: stmKamlaTorsoDig 0.95s ease-in-out infinite;
+  transform-origin: 0px 66px;
+}
+
+.animate-stm-kamla-kodal {
+  animation: stmKamlaKodalSwing 0.95s cubic-bezier(0.42, 0.08, 0.58, 0.95) infinite;
+  transform-origin: 4px 44px;
+}
+
+.animate-stm-kamla-lungi {
+  animation: stmKamlaLungiBounce 0.95s ease-in-out infinite;
+  transform-origin: 0px 66px;
+}
+
+.animate-stm-kamla-leg-l {
+  animation: stmKamlaStrideLeft 0.32s ease-in-out infinite;
+  transform-origin: -4px 76px;
+}
+
+.animate-stm-kamla-leg-r {
+  animation: stmKamlaStrideRight 0.32s ease-in-out infinite;
+  transform-origin: 4px 76px;
+}
+
+.animate-stm-kamla-dirt-1 {
+  animation: stmKamlaDirtBurst 0.95s ease-out infinite;
+}
+
+.animate-stm-kamla-dirt-2 {
+  animation: stmKamlaDirtBurstAlt 0.95s ease-out infinite;
+}
+
+.animate-stm-kamla-impact {
+  animation: stmKamlaImpactPop 0.95s ease-out infinite;
+}
+
+.animate-stm-kamla-sweat {
+  animation: stmKamlaSweat 0.95s ease-out infinite;
+}
+
+.animate-stm-kamla-gamcha {
+  animation: stmKamlaGamchaWave 0.95s ease-in-out infinite;
+  transform-origin: -8px 25px;
+}
+
+.animate-stm-kamla-steam {
+  animation: stmKamlaChaSteam 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-stm-fade-up,
   .animate-stm-fade-up-d1,
@@ -277,7 +491,18 @@
   .animate-stm-shimmer,
   .animate-stm-digit,
   .animate-stm-float,
-  .animate-stm-boot-bar {
+  .animate-stm-boot-bar,
+  .animate-stm-kamla-torso,
+  .animate-stm-kamla-kodal,
+  .animate-stm-kamla-lungi,
+  .animate-stm-kamla-leg-l,
+  .animate-stm-kamla-leg-r,
+  .animate-stm-kamla-dirt-1,
+  .animate-stm-kamla-dirt-2,
+  .animate-stm-kamla-impact,
+  .animate-stm-kamla-sweat,
+  .animate-stm-kamla-gamcha,
+  .animate-stm-kamla-steam {
     animation: none !important;
   }
 }

@@ -76,6 +76,7 @@ import {
   useAlertCenterState,
 } from "./NotificationCenterModal";
 import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
+import { KamlaWorkerScene } from "./KamlaWorkerScene";
 import {
   checkClockIntegrity,
   isNativeLocationEnabled,
@@ -2017,6 +2018,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Funny Animated Bangladeshi Lungi-Clad Farmer / Kamla Work Scene */}
+            <KamlaWorkerScene
+              isWorking={Boolean(activeSession)}
+              isFrozen={Boolean(gpsLostAlert && activeSession)}
+              lang={lang}
+            />
 
             {/* Animated Daily Progress Bar with Shimmer */}
             <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
