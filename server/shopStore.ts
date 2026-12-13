@@ -130,6 +130,8 @@ export interface StoredUser {
   canCloseShop: boolean;
   isCheckedIn: boolean;
   lastCheckInMs: number | null;
+  faceDescriptor?: number[] | null;
+  faceEnrolledAt?: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -377,6 +379,17 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
 export function sanitizeUser(u: StoredUser) {
   const { passwordHash: _ignored, ...rest } = u;
   return rest;
+}
+
+export function sanitizeFaceDescriptor(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length !== 64) return null;
+  const out: number[] = [];
+  for (let i = 0; i < 64; i++) {
+    const v = Number(raw[i]);
+    if (!Number.isFinite(v)) return null;
+    out.push(Math.round(Math.max(-1, Math.min(1, v)) * 10000) / 10000);
+  }
+  return out;
 }
 
 export function makeId(prefix: string): string {

@@ -4,30 +4,50 @@ import {
   CheckCircle2,
   MapPin,
   RefreshCw,
+  ScanFace,
   ShieldAlert,
   ShieldCheck,
+  UserCheck,
   X,
 } from "lucide-react";
 import { NumberFormatMode } from "../types/domain";
-import { formatNumber, haversineDistanceMeters } from "../utils/dhakaTime";
+import {
+  formatDateDhaka,
+  formatNumber,
+  formatTimeDhaka,
+  getDhakaDateParts,
+  haversineDistanceMeters,
+} from "../utils/dhakaTime";
 import { validateGpsSample } from "../utils/antiCheat";
+import {
+  FACE_MATCH_THRESHOLD,
+  analyzeLiveFaceFrame,
+  averageFaceDescriptors,
+  compareFaceDescriptors,
+  isValidFaceDescriptor,
+} from "../utils/faceBiometrics";
 
 interface LiveFaceVerifyModalProps {
   open: boolean;
   lang: "bn" | "en";
   nf: NumberFormatMode;
   employeeName: string;
+  enrolledDescriptor?: number[] | null;
+  faceEnrolledAt?: number | null;
   shopLat: number | null;
   shopLng: number | null;
   geofenceRadius: number;
   isMandatoryChallenge: boolean;
   remainingGraceSec: number;
+  onEnrollFace: (descriptor: number[]) => Promise<void>;
   onVerified: (result: {
     method: "LIVE_FACE_GPS" | "FALLBACK_GPS";
     latitude: number;
     longitude: number;
     accuracy: number;
     distanceMeters: number | null;
+    matchScorePct?: number;
+    justEnrolled?: boolean;
   }) => Promise<void>;
   onClose?: () => void;
   onEndShiftInstead?: () => void;
@@ -41,16 +61,21 @@ type CameraPhase =
   | "PERMISSION_DENIED"
   | "ERROR";
 
+const REQUIRED_FRAMES = 5;
+
 export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   open,
   lang,
   nf,
   employeeName,
+  enrolledDescriptor,
+  faceEnrolledAt,
   shopLat,
   shopLng,
   geofenceRadius,
   isMandatoryChallenge,
   remainingGraceSec,
+  onEnrollFace,
   onVerified,
   onClose,
   onEndShiftInstead,
@@ -61,11 +86,18 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
   const passStreakRef = useRef(0);
   const motionSeenRef = useRef(false);
+  const enrollSamplesRef = useRef<number[][]>([]);
+  const enrollingInFlightRef = useRef(false);
+  const enrolledThisRunRef = useRef(false);
   const submittingRef = useRef(false);
+
+  const isEnrollMode = !isValidFaceDescriptor(enrolledDescriptor);
 
   const [camPhase, setCamPhase] = useState<CameraPhase>("STARTING");
   const [camError, setCamError] = useState("");
   const [livenessPct, setLivenessPct] = useState(0);
+  const [matchPct, setMatchPct] = useState<number | null>(null);
+  const [faceMismatchAlert, setFaceMismatchAlert] = useState(false);
   const [faceHint, setFaceHint] = useState("");
   const [gpsState, setGpsState] = useState<{
     status: "CHECKING" | "OK" | "FAIL";
@@ -82,7 +114,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     distanceMeters: null,
   });
 
-  // Fallback numeric challenge ONLY if device genuinely has no camera hardware
+  // Fallback numeric challenge ONLY when no camera hardware exists and not enrolled
   const [fallbackCode, setFallbackCode] = useState(() =>
     String(Math.floor(1000 + Math.random() * 9000))
   );
@@ -179,7 +211,12 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     passStreakRef.current = 0;
     motionSeenRef.current = false;
     prevFrameRef.current = null;
+    enrollSamplesRef.current = [];
+    enrollingInFlightRef.current = false;
+    enrolledThisRunRef.current = false;
     setLivenessPct(0);
+    setMatchPct(null);
+    setFaceMismatchAlert(false);
     setCamError("");
     setCamPhase("STARTING");
     setFaceHint(
@@ -212,9 +249,13 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
       }
       setCamPhase("SCANNING");
       setFaceHint(
-        lang === "bn"
-          ? "বৃত্তের ভেতরে মুখ রাখুন এবং একটু মাথা নাড়ুন"
-          : "Center your face in the circle and blink or move slightly"
+        isEnrollMode
+          ? lang === "bn"
+            ? "প্রথমবার ফেস এনরোল: বৃত্তের মাঝে মুখ রাখুন ও সামান্য মাথা নাড়ুন"
+            : "First-Time Enroll: center face in oval & move head slightly"
+          : lang === "bn"
+            ? "মুখ মেলানো হচ্ছে: ক্যামেরার দিকে তাকান ও সামান্য পলক ফেলুন"
+            : "Face Match: look at camera & blink or move slightly"
       );
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
@@ -243,7 +284,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         );
       }
     }
-  }, [lang, stopCamera]);
+  }, [lang, stopCamera, isEnrollMode]);
 
   useEffect(() => {
     if (!open) {
@@ -260,7 +301,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     };
   }, [open, checkLiveGps, startCamera, stopCamera]);
 
-  // Real frame-by-frame live face & liveness check
+  // Real frame-by-frame live face enrollment OR identity matching + liveness
   useEffect(() => {
     if (!open || camPhase !== "SCANNING") return;
     let cancelled = false;
@@ -272,10 +313,12 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         };
       }
     ).FaceDetector;
-    const detector = FaceDetectorCtor ? new FaceDetectorCtor({ fastMode: true, maxDetectedFaces: 2 }) : null;
+    const detector = FaceDetectorCtor
+      ? new FaceDetectorCtor({ fastMode: true, maxDetectedFaces: 2 })
+      : null;
 
     const timer = window.setInterval(async () => {
-      if (cancelled) return;
+      if (cancelled || enrollingInFlightRef.current) return;
       const video = videoRef.current;
       const canvas = canvasRef.current;
       if (!video || !canvas || video.readyState < 2 || video.videoWidth === 0) return;
@@ -288,123 +331,179 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
       if (!ctx) return;
 
       ctx.drawImage(video, 0, 0, W, H);
-      const frame = ctx.getImageData(0, 0, W, H).data;
 
-      // 1) Luminance, contrast, and center skin-tone check
-      let lumaSum = 0;
-      let lumaSqSum = 0;
-      let centerSkinCount = 0;
-      let centerTotal = 0;
-      let motionDiffSum = 0;
-      const prev = prevFrameRef.current;
-
-      for (let y = 0; y < H; y += 2) {
-        for (let x = 0; x < W; x += 2) {
-          const i = (y * W + x) * 4;
-          const r = frame[i];
-          const g = frame[i + 1];
-          const b = frame[i + 2];
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          lumaSum += luma;
-          lumaSqSum += luma * luma;
-
-          if (prev) {
-            const pLuma = 0.299 * prev[i] + 0.587 * prev[i + 1] + 0.114 * prev[i + 2];
-            motionDiffSum += Math.abs(luma - pLuma);
+      let detectedBox: { x: number; y: number; width: number; height: number } | null = null;
+      if (detector) {
+        try {
+          const faces = await detector.detect(canvas);
+          if (faces.length > 0 && faces[0].boundingBox.width >= 20) {
+            const b = faces[0].boundingBox;
+            detectedBox = { x: b.x, y: b.y, width: b.width, height: b.height };
           }
-
-          if (x >= 28 && x <= 92 && y >= 22 && y <= 98) {
-            centerTotal++;
-            // Broad human skin-tone range across diverse complexions under indoor lighting
-            const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-            const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-            if (luma > 35 && cr >= 131 && cr <= 176 && cb >= 76 && cb <= 130) {
-              centerSkinCount++;
-            }
-          }
+        } catch {
+          // Skin-ROI fallback remains active inside analyzeLiveFaceFrame
         }
       }
 
-      const samples = (W / 2) * (H / 2);
-      const avgLuma = lumaSum / samples;
-      const variance = Math.max(0, lumaSqSum / samples - avgLuma * avgLuma);
-      const stdDev = Math.sqrt(variance);
-      const avgMotion = prev ? motionDiffSum / samples : 0;
-      prevFrameRef.current = new Uint8ClampedArray(frame);
+      const analysis = analyzeLiveFaceFrame(canvas, prevFrameRef.current, detectedBox);
+      prevFrameRef.current = analysis.frameCopy;
 
-      if (avgLuma < 24) {
+      if (analysis.avgLuma < 24) {
         passStreakRef.current = Math.max(0, passStreakRef.current - 1);
+        setMatchPct(null);
+        setFaceMismatchAlert(false);
         setFaceHint(
           lang === "bn"
             ? "ক্যামেরা অন্ধকার! পর্যাপ্ত আলোতে মুখ ধরুন"
             : "Too dark! Face a light source"
         );
-        setLivenessPct(Math.round((passStreakRef.current / 6) * 100));
+        setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
         return;
       }
 
-      if (stdDev < 11) {
+      if (analysis.stdDev < 11) {
         passStreakRef.current = Math.max(0, passStreakRef.current - 1);
+        setMatchPct(null);
+        setFaceMismatchAlert(false);
         setFaceHint(
           lang === "bn"
             ? "স্পষ্ট মুখ দেখা যাচ্ছে না — ক্যামেরার সামনে আসুন"
             : "No clear face visible — look into the camera"
         );
-        setLivenessPct(Math.round((passStreakRef.current / 6) * 100));
+        setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
         return;
       }
 
-      if (avgMotion > 1.3) {
+      if (analysis.avgMotion > 1.3) {
         motionSeenRef.current = true;
       }
 
-      let faceDetected = centerTotal > 0 && centerSkinCount / centerTotal >= 0.14;
-      if (detector) {
-        try {
-          const faces = await detector.detect(canvas);
-          faceDetected = faces.length > 0 && faces[0].boundingBox.width >= 20;
-        } catch {
-          // Keep skin-chroma fallback if FaceDetector throws on device
-        }
-      }
-
-      if (!faceDetected) {
+      if (!analysis.faceDetected || !analysis.descriptor) {
         passStreakRef.current = Math.max(0, passStreakRef.current - 1);
+        setMatchPct(null);
+        setFaceMismatchAlert(false);
         setFaceHint(
           lang === "bn"
             ? "আপনার মুখমণ্ডল গোলাকার ফ্রেমের মাঝে রাখুন"
             : "Keep your face centered inside the oval"
         );
-        setLivenessPct(Math.round((passStreakRef.current / 6) * 100));
+        setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
         return;
       }
 
-      passStreakRef.current += 1;
-      if (passStreakRef.current >= 4 && !motionSeenRef.current) {
+      if (isEnrollMode) {
+        // MODE A: First-time Biometric Face Enrollment (collect 5 distinct moving live samples)
+        setFaceMismatchAlert(false);
+        if (enrollSamplesRef.current.length === 0 || analysis.avgMotion > 0.35 || enrollSamplesRef.current.length < REQUIRED_FRAMES) {
+          enrollSamplesRef.current.push(analysis.descriptor);
+          if (enrollSamplesRef.current.length > REQUIRED_FRAMES) {
+            enrollSamplesRef.current.shift();
+          }
+        }
+        passStreakRef.current = Math.min(REQUIRED_FRAMES, enrollSamplesRef.current.length);
+
+        if (passStreakRef.current >= 3 && !motionSeenRef.current) {
+          setFaceHint(
+            lang === "bn"
+              ? "লাইভ এনরোলমেন্টের জন্য সামান্য মাথা নাড়ুন বা পলক ফেলুন..."
+              : "Move head slightly or blink to finish enrollment..."
+          );
+          setLivenessPct(75);
+          return;
+        }
+
+        const pct = Math.min(100, Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
+        setLivenessPct(pct);
+
+        if (passStreakRef.current >= REQUIRED_FRAMES && motionSeenRef.current) {
+          const averaged = averageFaceDescriptors(enrollSamplesRef.current);
+          if (averaged.length !== 64) {
+            enrollSamplesRef.current = [];
+            passStreakRef.current = 0;
+            return;
+          }
+          enrollingInFlightRef.current = true;
+          setFaceHint(
+            lang === "bn"
+              ? "মুখের বায়োমেট্রিক টেমপ্লেট সংরক্ষণ হচ্ছে..."
+              : "Saving biometric face template..."
+          );
+          try {
+            await onEnrollFace(averaged);
+            if (!cancelled) {
+              enrolledThisRunRef.current = true;
+              setMatchPct(100);
+              setCamPhase("VERIFIED");
+              setFaceHint(
+                lang === "bn"
+                  ? "প্রথমবার ফেস এনরোল ও লাইভ যাচাই সম্পন্ন!"
+                  : "First-time face enrolled & verified!"
+              );
+            }
+          } catch (err) {
+            if (!cancelled) {
+              enrollSamplesRef.current = [];
+              passStreakRef.current = 0;
+              setCamError(err instanceof Error ? err.message : "Face enrollment failed.");
+            }
+          } finally {
+            enrollingInFlightRef.current = false;
+          }
+        } else {
+          setFaceHint(
+            lang === "bn"
+              ? `মুখ স্ক্যান হচ্ছে (${enrollSamplesRef.current.length}/${REQUIRED_FRAMES}) — সামনে তাকান...`
+              : `Capturing face (${enrollSamplesRef.current.length}/${REQUIRED_FRAMES}) — look straight...`
+          );
+        }
+        return;
+      }
+
+      // MODE B: Identity Verification against enrolledDescriptor
+      const sim = compareFaceDescriptors(enrolledDescriptor || [], analysis.descriptor);
+      const scorePct = Math.round(sim * 100);
+      setMatchPct(scorePct);
+
+      if (sim < FACE_MATCH_THRESHOLD) {
+        passStreakRef.current = Math.max(0, passStreakRef.current - 1);
+        setFaceMismatchAlert(true);
         setFaceHint(
           lang === "bn"
-            ? "লাইভ যাচাইয়ের জন্য সামান্য মাথা নাড়ুন বা পলক ফেলুন..."
-            : "Blink or move your head slightly for liveness..."
+            ? `মুখ মিলছে না (${scorePct}%) — নিবন্ধিত কর্মী ${employeeName}-এর মুখ সামনে আনুন`
+            : `Face mismatch (${scorePct}%) — Registered worker ${employeeName} must verify`
+        );
+        setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
+        return;
+      }
+
+      setFaceMismatchAlert(false);
+      passStreakRef.current += 1;
+
+      if (passStreakRef.current >= 3 && !motionSeenRef.current) {
+        setFaceHint(
+          lang === "bn"
+            ? `মুখ মিলেছে (${scorePct}%) — লাইভ নিশ্চিত করতে সামান্য মাথা নাড়ুন বা পলক ফেলুন`
+            : `Face matched (${scorePct}%) — blink or move slightly for liveness`
         );
         setLivenessPct(75);
         return;
       }
 
-      const pct = Math.min(100, Math.round((passStreakRef.current / 6) * 100));
+      const pct = Math.min(100, Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
       setLivenessPct(pct);
 
-      if (passStreakRef.current >= 6 && motionSeenRef.current) {
+      if (passStreakRef.current >= REQUIRED_FRAMES && motionSeenRef.current) {
         setCamPhase("VERIFIED");
         setFaceHint(
           lang === "bn"
-            ? "লাইভ মুখমণ্ডল যাচাই সম্পন্ন!"
-            : "Live face presence verified!"
+            ? `মুখ মিলেছে (${scorePct}%) ও লাইভ উপস্থিতি নিশ্চিত!`
+            : `Identity matched (${scorePct}%) & live presence verified!`
         );
       } else {
         setFaceHint(
           lang === "bn"
-            ? "মুখ শনাক্ত হয়েছে — স্থির থাকুন..."
-            : "Face detected — hold steady..."
+            ? `মুখ মিলেছে (${scorePct}%) — স্থির থাকুন...`
+            : `Face matching (${scorePct}%) — hold steady...`
         );
       }
     }, 200);
@@ -413,7 +512,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [open, camPhase, lang]);
+  }, [open, camPhase, lang, isEnrollMode, enrolledDescriptor, employeeName, onEnrollFace]);
 
   // Complete verification automatically once BOTH Live Face and GPS are OK
   useEffect(() => {
@@ -428,10 +527,12 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
       longitude: gpsState.lng,
       accuracy: gpsState.accuracy,
       distanceMeters: gpsState.distanceMeters,
+      matchScorePct: matchPct ?? undefined,
+      justEnrolled: enrolledThisRunRef.current,
     }).finally(() => {
       setSubmitting(false);
     });
-  }, [open, camPhase, gpsState, onVerified]);
+  }, [open, camPhase, gpsState, matchPct, onVerified]);
 
   if (!open) return null;
 
@@ -440,26 +541,34 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 pt-[calc(1rem+var(--stm-safe-top))] bg-black/75 backdrop-blur-sm animate-stm-backdrop">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-4 shadow-2xl animate-stm-modal">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-4 shadow-2xl animate-stm-modal max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-[#34D399] flex items-center justify-center shrink-0">
-              <Camera className="w-5 h-5" />
+              {isEnrollMode ? <ScanFace className="w-5 h-5" /> : <UserCheck className="w-5 h-5" />}
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
-                {lang === "bn"
-                  ? "লাইভ ফেস ও লোকেশন যাচাই"
-                  : "Live Face & Location Verification"}
+                {isEnrollMode
+                  ? lang === "bn"
+                    ? "প্রথমবার ফেস বায়োমেট্রিক এনরোলমেন্ট"
+                    : "First-Time Face Biometric Enrollment"
+                  : lang === "bn"
+                    ? "লাইভ ফেস ম্যাচ ও লোকেশন যাচাই"
+                    : "Live Face Match & Location Check"}
               </h2>
               <p className="text-[11px] text-slate-500">
                 {isMandatoryChallenge
                   ? lang === "bn"
-                    ? `${employeeName} · ৩ ঘণ্টা নিষ্ক্রিয়তা প্রতিরোধ চেক`
-                    : `${employeeName} · 3-Hour Presence Check`
-                  : lang === "bn"
-                    ? `${employeeName} · তাৎক্ষণিক উপস্থিতি প্রমাণ`
-                    : `${employeeName} · Instant Presence Check`}
+                    ? `${employeeName} · ৩ ঘণ্টা একটানা শিফট যাচাই`
+                    : `${employeeName} · 3-Hour Continuous Shift Check`
+                  : isEnrollMode
+                    ? lang === "bn"
+                      ? `${employeeName} · আপনার মুখের ডাটা নিরাপদে সেভ হবে`
+                      : `${employeeName} · Registers your biometric face lock`
+                    : lang === "bn"
+                      ? `${employeeName} · সংরক্ষিত মুখের সাথে মিলানো হচ্ছে`
+                      : `${employeeName} · Matching against enrolled profile`}
               </p>
             </div>
           </div>
@@ -475,14 +584,52 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
           )}
         </div>
 
+        {/* Biometric Mode Banner */}
+        <div
+          className={`rounded-xl border px-3 py-2 text-[11px] flex items-center justify-between gap-2 ${
+            isEnrollMode
+              ? "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+              : "border-emerald-600/35 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
+          }`}
+        >
+          <span className="font-semibold">
+            {isEnrollMode
+              ? lang === "bn"
+                ? "প্রথমবার এনরোল সম্পন্ন হলে ভবিষ্যতে অন্য কেউ আপনার হাজিরা দিতে পারবে না।"
+                : "Once enrolled, only your registered face can pass future checks."
+              : lang === "bn"
+                ? `নিবন্ধিত প্রোফাইল সক্রিয় (${
+                    faceEnrolledAt
+                      ? `${formatDateDhaka(getDhakaDateParts(faceEnrolledAt).dateStr, lang, nf)} · ${formatTimeDhaka(faceEnrolledAt, lang, nf)}`
+                      : "লক করা"
+                  })`
+                : `Enrolled profile active (${
+                    faceEnrolledAt
+                      ? `${formatDateDhaka(getDhakaDateParts(faceEnrolledAt).dateStr, lang, nf)} · ${formatTimeDhaka(faceEnrolledAt, lang, nf)}`
+                      : "Locked"
+                  })`}
+          </span>
+          {matchPct !== null && !isEnrollMode && (
+            <span
+              className={`font-mono-tabular font-extrabold shrink-0 ${
+                matchPct >= Math.round(FACE_MATCH_THRESHOLD * 100)
+                  ? "text-emerald-600 dark:text-[#34D399]"
+                  : "text-rose-500"
+              }`}
+            >
+              {formatNumber(matchPct, nf)}%
+            </span>
+          )}
+        </div>
+
         {isMandatoryChallenge && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0 text-amber-500" />
               <span>
                 {lang === "bn"
-                  ? "একটানা ৩ ঘণ্টা কোনো সক্রিয়তা না থাকায় টাইমার থামানো হয়েছে।"
-                  : "Shift paused after 3h of inactivity."}
+                  ? "একটানা ৩ ঘণ্টা টাইম চালু থাকায় ৫ মিনিটের মধ্যে লাইভ ফেস ও GPS যাচাই প্রয়োজন।"
+                  : "3 continuous shift hours reached. Verify face & shop GPS within 5 minutes."}
               </span>
             </div>
             <span className="font-mono-tabular font-extrabold shrink-0">
@@ -493,7 +640,11 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
 
         {/* Camera Viewfinder */}
         <div className="flex flex-col items-center space-y-2.5">
-          <div className="relative w-48 h-48 rounded-full overflow-hidden border-4 border-emerald-500/50 bg-slate-950 flex items-center justify-center shadow-inner">
+          <div
+            className={`relative w-48 h-48 rounded-full overflow-hidden border-4 bg-slate-950 flex items-center justify-center shadow-inner transition-colors ${
+              faceMismatchAlert ? "border-rose-500" : "border-emerald-500/50"
+            }`}
+          >
             <video
               ref={videoRef}
               playsInline
@@ -510,7 +661,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
                 cy="50"
                 r="47"
                 fill="none"
-                stroke="#10B981"
+                stroke={faceMismatchAlert ? "#F43F5E" : "#10B981"}
                 strokeWidth="3.5"
                 strokeDasharray={2 * Math.PI * 47}
                 strokeDashoffset={2 * Math.PI * 47 * (1 - livenessPct / 100)}
@@ -526,11 +677,23 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
           </div>
 
           <div className="text-center space-y-1">
-            <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            <div
+              className={`text-xs font-bold ${
+                faceMismatchAlert
+                  ? "text-rose-500"
+                  : "text-slate-800 dark:text-slate-100"
+              }`}
+            >
               {camError || faceHint}
             </div>
             <div className="text-[11px] font-mono-tabular text-slate-500">
-              {lang === "bn" ? "ফেস স্ক্যান:" : "Liveness:"} {formatNumber(livenessPct, nf)}%
+              {isEnrollMode
+                ? `${lang === "bn" ? "এনরোল অগ্রগতি:" : "Enroll progress:"} ${formatNumber(livenessPct, nf)}%`
+                : `${lang === "bn" ? "ম্যাচ স্ক্যান:" : "Match scan:"} ${formatNumber(livenessPct, nf)}%${
+                    matchPct !== null
+                      ? ` · ${lang === "bn" ? "মিল:" : "Score:"} ${formatNumber(matchPct, nf)}%`
+                      : ""
+                  }`}
             </div>
           </div>
 
@@ -585,13 +748,13 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
           )}
         </div>
 
-        {/* Hardware-absent device fallback ONLY when NO camera hardware exists */}
+        {/* Hardware-absent fallback ONLY when device genuinely has NO camera hardware */}
         {camPhase === "NO_CAMERA" && gpsState.status === "OK" && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3.5 space-y-2.5">
-            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-2.5">
+            <div className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
               {lang === "bn"
-                ? `ক্যামেরাহীন ডিভাইস: উপস্থিতি নিশ্চিত করতে কোডটি (${fallbackCode}) লিখুন:`
-                : `No camera detected: enter code ${fallbackCode} with verified GPS:`}
+                ? `ক্যামেরাবিহীন ডিভাইস শনাক্ত: কেবল জরুরি GPS কোড (${fallbackCode}) লিখে উপস্থিতি নিশ্চিত করুন:`
+                : `No camera hardware detected: enter fallback code ${fallbackCode} with verified GPS:`}
             </div>
             <div className="flex gap-2">
               <input

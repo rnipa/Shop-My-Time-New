@@ -293,6 +293,7 @@ export async function updateEmployeeAdminApi(
     canCloseShop: boolean;
     status: StaffStatus;
     newPassword: string;
+    resetFace: boolean;
   }>
 ): Promise<{ employee: TeamMember }> {
   return apiFetch(`/api/v2/admin/employees/${encodeURIComponent(employeeId)}`, {
@@ -549,6 +550,20 @@ export async function recordEmployeeHeartbeatApi(
     body: input || {},
     localFallback: isLocalEngineToken(token)
       ? () => localShopEngine.recordEmployeeHeartbeat(token, input)
+      : undefined,
+  });
+}
+
+export async function enrollEmployeeFaceApi(
+  token: string,
+  descriptor: number[]
+): Promise<{ employee: TeamMember }> {
+  return apiFetch("/api/v2/employee/face-enroll", {
+    method: "POST",
+    token,
+    body: { descriptor },
+    localFallback: isLocalEngineToken(token)
+      ? () => localShopEngine.enrollEmployeeFace(token, descriptor)
       : undefined,
   });
 }

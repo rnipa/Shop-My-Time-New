@@ -192,6 +192,16 @@ function buildEmployeePayload(emp: TeamMember, existingCreatedAt?: Timestamp) {
     canCloseShop: Boolean(emp.canCloseShop),
     isCheckedIn: Boolean(emp.isCheckedIn),
     lastCheckInMs: typeof emp.lastCheckInMs === "number" ? emp.lastCheckInMs : null,
+    faceDescriptor:
+      Array.isArray(emp.faceDescriptor) && emp.faceDescriptor.length === 64
+        ? emp.faceDescriptor.map((v) => Math.round((Number(v) || 0) * 10000) / 10000)
+        : null,
+    faceEnrolledAt:
+      Array.isArray(emp.faceDescriptor) &&
+      emp.faceDescriptor.length === 64 &&
+      typeof emp.faceEnrolledAt === "number"
+        ? emp.faceEnrolledAt
+        : null,
     createdAtMs: Number(emp.createdAt) || Date.now(),
     updatedAtMs: Number(emp.updatedAt) || Date.now(),
     createdAt: existingCreatedAt ?? serverTimestamp(),
@@ -675,17 +685,35 @@ async function pushEmployeeActionToCloudImpl(
     );
   }
 
-  // Push employee's check-in / canCloseShop state update (strict allowed keys)
+  // Push employee's check-in / canCloseShop / first-time face enrollment update (strict allowed keys)
   if (tracker.employees[empId] !== snapshot.currentUser.updatedAt) {
     try {
       const empRef = doc(db, "v3Shops", shopId, "employees", empId);
-      await updateDoc(empRef, {
+      const empSnap = await getDoc(empRef);
+      const remoteHasFace =
+        empSnap.exists() &&
+        Array.isArray(empSnap.data().faceDescriptor) &&
+        empSnap.data().faceDescriptor.length === 64;
+      const empPatch: Record<string, unknown> = {
         isCheckedIn: Boolean(snapshot.currentUser.isCheckedIn),
         lastCheckInMs: snapshot.currentUser.lastCheckInMs ?? null,
         canCloseShop: Boolean(snapshot.currentUser.canCloseShop),
         updatedAtMs: snapshot.currentUser.updatedAt,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (
+        !remoteHasFace &&
+        Array.isArray(snapshot.currentUser.faceDescriptor) &&
+        snapshot.currentUser.faceDescriptor.length === 64 &&
+        typeof snapshot.currentUser.faceEnrolledAt === "number" &&
+        snapshot.currentUser.faceEnrolledAt > 0
+      ) {
+        empPatch.faceDescriptor = snapshot.currentUser.faceDescriptor.map(
+          (v) => Math.round((Number(v) || 0) * 10000) / 10000
+        );
+        empPatch.faceEnrolledAt = snapshot.currentUser.faceEnrolledAt;
+      }
+      await updateDoc(empRef, empPatch);
       tracker.employees[empId] = snapshot.currentUser.updatedAt;
     } catch {
       // ignore if Owner hasn't pushed employee record yet
@@ -903,6 +931,11 @@ export function subscribeV3ShopCloud(params: {
               canCloseShop: Boolean(d.canCloseShop),
               isCheckedIn: Boolean(d.isCheckedIn),
               lastCheckInMs: typeof d.lastCheckInMs === "number" ? d.lastCheckInMs : null,
+              faceDescriptor:
+                Array.isArray(d.faceDescriptor) && d.faceDescriptor.length === 64
+                  ? d.faceDescriptor.map((v: unknown) => Number(v) || 0)
+                  : null,
+              faceEnrolledAt: typeof d.faceEnrolledAt === "number" ? d.faceEnrolledAt : null,
               createdAt: Number(d.createdAtMs) || Date.now(),
               updatedAt,
             };
@@ -968,6 +1001,11 @@ export function subscribeV3ShopCloud(params: {
             canCloseShop: Boolean(d.canCloseShop),
             isCheckedIn: Boolean(d.isCheckedIn),
             lastCheckInMs: typeof d.lastCheckInMs === "number" ? d.lastCheckInMs : null,
+            faceDescriptor:
+              Array.isArray(d.faceDescriptor) && d.faceDescriptor.length === 64
+                ? d.faceDescriptor.map((v: unknown) => Number(v) || 0)
+                : null,
+            faceEnrolledAt: typeof d.faceEnrolledAt === "number" ? d.faceEnrolledAt : null,
             createdAt: Number(d.createdAtMs) || Date.now(),
             updatedAt,
           };

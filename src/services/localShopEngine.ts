@@ -1650,6 +1650,7 @@ export const localShopEngine = {
       canCloseShop: boolean;
       status: StaffStatus;
       newPassword: string;
+      resetFace: boolean;
     }>
   ): { employee: TeamMember } {
     const { uid, shopId } = requireLocalAdmin(token);
@@ -1696,17 +1697,24 @@ export const localShopEngine = {
     if (typeof patch.newPassword === "string" && patch.newPassword.length >= 4) {
       emp.passwordHash = hashLocalPassword(patch.newPassword);
     }
+    if (patch.resetFace === true) {
+      emp.faceDescriptor = null;
+      emp.faceEnrolledAt = null;
+    }
     emp.updatedAt = Date.now();
 
     recordAudit(
       db,
       {
-        action: "EMPLOYEE_UPDATED",
+        action: patch.resetFace === true ? "EMPLOYEE_FACE_RESET" : "EMPLOYEE_UPDATED",
         actorId: admin.id,
         actorName: admin.name,
         actorRole: "ADMIN",
         targetName: emp.name,
-        detail: `Updated profile / schedule / permissions for ${emp.name} (${emp.status})`,
+        detail:
+          patch.resetFace === true
+            ? `${admin.name} reset biometric face enrollment for ${emp.name}`
+            : `Updated profile / schedule / permissions for ${emp.name} (${emp.status})`,
       },
       shopId
     );
@@ -3247,6 +3255,49 @@ export const localShopEngine = {
     );
     saveLocalDb(db);
     return { ok: true };
+  },
+
+  enrollEmployeeFace(token: string, rawDescriptor: unknown): { employee: TeamMember } {
+    const { uid, shopId } = verifyLocalToken(token);
+    if (!Array.isArray(rawDescriptor) || rawDescriptor.length !== 64) {
+      throw new Error("অবৈধ ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
+    }
+    const descriptor: number[] = [];
+    for (let i = 0; i < 64; i++) {
+      const v = Number(rawDescriptor[i]);
+      if (!Number.isFinite(v)) {
+        throw new Error("অবৈধ ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
+      }
+      descriptor.push(Math.round(Math.max(-1, Math.min(1, v)) * 10000) / 10000);
+    }
+
+    const db = loadLocalDb();
+    const user = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    if (!user) {
+      throw new Error("কর্মচারী পাওয়া যায়নি।");
+    }
+    if (Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 64) {
+      throw new Error("আপনার মুখ ইতিমধ্যেই নিবন্ধিত আছে। পরিবর্তন করতে মালিককে রিসেট করতে বলুন।");
+    }
+
+    const now = Date.now();
+    user.faceDescriptor = descriptor;
+    user.faceEnrolledAt = now;
+    user.updatedAt = now;
+
+    recordAudit(
+      db,
+      {
+        action: "EMPLOYEE_FACE_ENROLLED",
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        detail: `${user.name} enrolled biometric face template`,
+      },
+      shopId
+    );
+    saveLocalDb(db);
+    return { employee: sanitizeUser(user) };
   },
 
   mergeCloudShopSnapshot(input: {

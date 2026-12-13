@@ -33,6 +33,7 @@ import {
   recordAudit,
   recordShopEvent,
   runServerAutoShiftProtection,
+  sanitizeFaceDescriptor,
   sanitizeUser,
   saveDb,
   verifyPassword,
@@ -953,17 +954,24 @@ async function startServer() {
     if (typeof body.newPassword === "string" && body.newPassword.length >= 4) {
       emp.passwordHash = hashPassword(body.newPassword);
     }
+    const isFaceReset = body.resetFace === true;
+    if (isFaceReset) {
+      emp.faceDescriptor = null;
+      emp.faceEnrolledAt = null;
+    }
     emp.updatedAt = Date.now();
 
     recordAudit(
       db,
       {
-        action: "EMPLOYEE_UPDATED",
+        action: isFaceReset ? "EMPLOYEE_FACE_RESET" : "EMPLOYEE_UPDATED",
         actorId: admin.id,
         actorName: admin.name,
         actorRole: "ADMIN",
         targetName: emp.name,
-        detail: `Updated profile / schedule / permissions for ${emp.name} (${emp.status})`,
+        detail: isFaceReset
+          ? `${admin.name} reset biometric face enrollment for ${emp.name}`
+          : `Updated profile / schedule / permissions for ${emp.name} (${emp.status})`,
       },
       shopId
     );
@@ -2191,6 +2199,47 @@ async function startServer() {
 
     saveDb(db);
     res.json({ ok: false, updatedAt: activeLog.lastVerifiedGpsMs || activeLog.updatedAt });
+  });
+
+  app.post("/api/v2/employee/face-enroll", requireAuth, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const descriptor = sanitizeFaceDescriptor(req.body?.descriptor);
+    if (!descriptor) {
+      res.status(400).json({ error: "অবৈধ ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।" });
+      return;
+    }
+
+    const db = loadDb();
+    const user = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    if (!user) {
+      res.status(404).json({ error: "Employee not found." });
+      return;
+    }
+    if (Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 64) {
+      res.status(403).json({
+        error: "আপনার মুখ ইতিমধ্যেই নিবন্ধিত আছে। পরিবর্তন করতে মালিককে রিসেট করতে বলুন।",
+      });
+      return;
+    }
+
+    const now = Date.now();
+    user.faceDescriptor = descriptor;
+    user.faceEnrolledAt = now;
+    user.updatedAt = now;
+
+    recordAudit(
+      db,
+      {
+        action: "EMPLOYEE_FACE_ENROLLED",
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        detail: `${user.name} enrolled biometric face template`,
+      },
+      shopId
+    );
+    saveDb(db);
+    res.json({ employee: sanitizeUser(user) });
   });
 
   app.post("/api/v2/employee/requests", requireAuth, (req: AuthedRequest, res) => {

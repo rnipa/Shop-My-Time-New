@@ -255,6 +255,8 @@
         "canCloseShop": { "type": "boolean" },
         "isCheckedIn": { "type": "boolean" },
         "lastCheckInMs": { "type": "number" },
+        "faceDescriptor": { "type": "array", "items": { "type": "number" } },
+        "faceEnrolledAt": { "type": "number" },
         "createdAtMs": { "type": "number" },
         "updatedAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },

@@ -119,6 +119,8 @@ export interface TeamMember {
   canCloseShop: boolean;
   isCheckedIn: boolean;
   lastCheckInMs: number | null;
+  faceDescriptor?: number[] | null;
+  faceEnrolledAt?: number | null;
   createdAt: number;
   updatedAt: number;
 }

@@ -15,6 +15,7 @@ import {
   Moon,
   Navigation,
   RefreshCw,
+  ScanFace,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -41,6 +42,7 @@ import {
   closeShopByEmployeeApi,
   employeeAutoAttendanceApi,
   employeeClockToggleApi,
+  enrollEmployeeFaceApi,
   recordEmployeeHeartbeatApi,
   sendSosEmployeeApi,
   submitEmployeeRequestApi,
@@ -87,6 +89,7 @@ import {
   validateGpsSample,
   verifyServerClockSkew,
 } from "../utils/antiCheat";
+import { isValidFaceDescriptor } from "../utils/faceBiometrics";
 
 type EmpTab = "ATTENDANCE" | "WALLET" | "REQUESTS";
 
@@ -178,13 +181,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const gpsDisabledSinceRef = useRef<number | null>(null);
   const antiCheatCheckoutLockRef = useRef<boolean>(false);
 
-  // 3-Hour Continuous Inactivity & Live Face Verification Guard
+  // 3-Hour Continuous Shift-ON Guard & Live Face Verification
   const INACTIVITY_LIMIT_MS = 3 * 60 * 60 * 1000;
   const PRESENCE_GRACE_SEC = 300;
-  const lastActivityStorageKey = `stm_last_activity_${shop.id}_${currentUser.id}`;
+  const lastActivityStorageKey = `stm_last_face_check_${shop.id}_${currentUser.id}`;
   const [lastActivityAtMs, setLastActivityAtMs] = useState<number>(() => {
     try {
-      const raw = Number(localStorage.getItem(`stm_last_activity_${shop.id}_${currentUser.id}`) || 0);
+      const raw = Number(localStorage.getItem(`stm_last_face_check_${shop.id}_${currentUser.id}`) || 0);
       return Number.isFinite(raw) && raw > 0 ? raw : Date.now();
     } catch {
       return Date.now();
@@ -192,6 +195,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   });
   const lastActivityAtRef = useRef<number>(lastActivityAtMs);
   lastActivityAtRef.current = lastActivityAtMs;
+  const hasEnrolledFace = isValidFaceDescriptor(currentUser.faceDescriptor);
   const [presenceChallenge, setPresenceChallenge] = useState<{
     triggeredAtMs: number;
     remainingSec: number;
@@ -1219,7 +1223,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     return () => window.clearInterval(timer);
   }, [activeSession?.id, lang, triggerAntiCheatAutoCheckout]);
 
-  // 3-Hour Continuous Inactivity Tracker & Live Face Presence Challenge
+  // 3-Hour Continuous Shift-ON Verification Tracker (only reset by Face + GPS verification or new shift)
   useEffect(() => {
     if (!activeSession) {
       setPresenceChallenge(null);
@@ -1228,7 +1232,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     }
     presenceCheckoutLockRef.current = false;
     if (lastActivityAtRef.current < activeSession.checkInMs) {
-      const resetTs = Math.max(Date.now(), activeSession.checkInMs);
+      const resetTs = activeSession.checkInMs;
       lastActivityAtRef.current = resetTs;
       setLastActivityAtMs(resetTs);
       try {
@@ -1240,44 +1244,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   }, [activeSession?.id, activeSession?.checkInMs, lastActivityStorageKey]);
 
   useEffect(() => {
-    if (!activeSession || presenceChallenge) return;
-
-    const markActive = () => {
-      const now = Date.now();
-      if (now - lastActivityAtRef.current < 15_000) return;
-      lastActivityAtRef.current = now;
-      setLastActivityAtMs(now);
-      try {
-        localStorage.setItem(lastActivityStorageKey, String(now));
-      } catch {
-        // ignore
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        markActive();
-      }
-    };
-
-    window.addEventListener("pointerdown", markActive, { passive: true });
-    window.addEventListener("keydown", markActive, { passive: true });
-    window.addEventListener("touchstart", markActive, { passive: true });
-    window.addEventListener("scroll", markActive, { passive: true });
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      window.removeEventListener("pointerdown", markActive);
-      window.removeEventListener("keydown", markActive);
-      window.removeEventListener("touchstart", markActive);
-      window.removeEventListener("scroll", markActive);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [activeSession?.id, presenceChallenge, lastActivityStorageKey]);
-
-  useEffect(() => {
     if (!activeSession) return;
-    const checkInactivity = () => {
+    const checkContinuousShift = () => {
       const cur = activeSessionRef.current;
       if (!cur) return;
       const now = Date.now();
@@ -1288,12 +1256,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           void triggerSystemNotification({
             title:
               lang === "bn"
-                ? `📸 লাইভ ফেস ভেরিফিকেশন প্রয়োজন — ${shop.name}`
-                : `📸 Live Face Verification Needed — ${shop.name}`,
+                ? `📸 লাইভ ফেস যাচাই প্রয়োজন (৩ ঘণ্টা পূর্ণ) — ${shop.name}`
+                : `📸 Live Face Check Required (3h Reached) — ${shop.name}`,
             body:
               lang === "bn"
-                ? "একটানা ৩ ঘণ্টা কোনো সক্রিয়তা না থাকায় টাইমার থামানো হয়েছে। ৫ মিনিটের মধ্যে লাইভ ফেস যাচাই করুন।"
-                : "No activity for 3 continuous hours. Verify your live face & shop GPS within 5 minutes.",
+                ? "একটানা ৩ ঘণ্টা ডিউটি টাইম চালু রয়েছে। ৫ মিনিটের মধ্যে লাইভ ফেস ও দোকানের GPS যাচাই করুন।"
+                : "Your shift has been continuously ON for 3 hours. Verify your live face & shop GPS within 5 minutes.",
             type: "SYSTEM",
             severity: "urgent",
             requireInteraction: true,
@@ -1334,7 +1302,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       }
     };
 
-    const timer = window.setInterval(checkInactivity, 3000);
+    const timer = window.setInterval(checkContinuousShift, 3000);
     return () => window.clearInterval(timer);
   }, [
     activeSession?.id,
@@ -1897,13 +1865,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <div className="space-y-0.5 text-xs">
                 <div className="font-extrabold text-amber-600 dark:text-amber-400">
                   {lang === "bn"
-                    ? `৩ ঘণ্টা নিষ্ক্রিয়তা — লাইভ ফেস যাচাই করুন (${formatNumber(Math.floor(presenceChallenge.remainingSec / 60), nf)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`
-                    : `3h Inactivity Guard — Verify Live Face (${Math.floor(presenceChallenge.remainingSec / 60)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`}
+                    ? `৩ ঘণ্টা একটানা শিফট — লাইভ ফেস যাচাই করুন (${formatNumber(Math.floor(presenceChallenge.remainingSec / 60), nf)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`
+                    : `3h Continuous Shift Check — Verify Live Face (${Math.floor(presenceChallenge.remainingSec / 60)}:${String(presenceChallenge.remainingSec % 60).padStart(2, "0")})`}
                 </div>
                 <p className="text-slate-800 dark:text-slate-100 font-medium">
                   {lang === "bn"
-                    ? "একটানা ৩ ঘণ্টা কোনো নড়াচড়া বা অ্যাপ সক্রিয়তা না থাকায় টাইমার থামানো হয়েছে। সময় শেষ হওয়ার আগেই লাইভ ফেস ও লোকেশন যাচাই করুন।"
-                    : "Timer is paused after 3 continuous hours without activity. Complete Live Face & Shop GPS check before time runs out."}
+                    ? "একটানা ৩ ঘণ্টা কাজের টাইম অন থাকায় উপস্থিতি প্রমাণে টাইমার থামানো হয়েছে। সময় শেষ হওয়ার আগেই আপনার নিবন্ধিত মুখ ও দোকানের লোকেশন যাচাই করুন।"
+                    : "Shift timer paused after 3 continuous hours ON. Verify your enrolled face & shop GPS before time expires."}
                 </p>
               </div>
             </div>
@@ -2303,8 +2271,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               </button>
             )}
 
-            {/* 3-Hour Live Face + GPS Presence Check Button */}
-            {activeSession && (
+            {/* First-Time Face Enrollment OR 3-Hour Live Face Match Button */}
+            {(activeSession || !hasEnrolledFace) && (
               <button
                 type="button"
                 disabled={busy}
@@ -2312,25 +2280,55 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] sm:col-span-2 lg:col-span-1 ${
                   presenceChallenge
                     ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
-                    : "border border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399] hover:bg-emerald-600/20"
+                    : !hasEnrolledFace
+                      ? "bg-sky-600 hover:bg-sky-500 text-white"
+                      : "border border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399] hover:bg-emerald-600/20"
                 }`}
               >
-                <Camera className="w-4 h-4" />
-                <span>{lang === "bn" ? "লাইভ ফেস যাচাই (উপস্থিতি)" : "Live Face Presence Check"}</span>
+                {hasEnrolledFace ? <Camera className="w-4 h-4" /> : <ScanFace className="w-4 h-4" />}
+                <span>
+                  {!hasEnrolledFace
+                    ? lang === "bn"
+                      ? "প্রথমবার ফেস এনরোল করুন"
+                      : "First-Time Face Enroll"
+                    : lang === "bn"
+                      ? "লাইভ ফেস যাচাই (ম্যাচ)"
+                      : "Live Face Match Check"}
+                </span>
               </button>
             )}
           </div>
 
-          {activeSession && (
-            <div className="rounded-xl border border-emerald-600/25 bg-emerald-600/5 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 text-emerald-700 dark:text-[#34D399] font-semibold">
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              !hasEnrolledFace
+                ? "border-sky-500/30 bg-sky-500/10"
+                : "border-emerald-600/25 bg-emerald-600/5"
+            }`}
+          >
+            <div
+              className={`flex items-center gap-2 font-semibold ${
+                !hasEnrolledFace
+                  ? "text-sky-700 dark:text-sky-300"
+                  : "text-emerald-700 dark:text-[#34D399]"
+              }`}
+            >
+              {hasEnrolledFace ? (
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>
-                  {lang === "bn"
-                    ? "৩ ঘণ্টার নিষ্ক্রিয়তা সুরক্ষা চালু: একটানা ৩ ঘণ্টা নিষ্ক্রিয় থাকলে লাইভ ফেস ও GPS যাচাই চাইবে"
-                    : "3h Inactivity Guard Active: Live Face & GPS required if idle for 3 continuous hours"}
-                </span>
-              </div>
+              ) : (
+                <ScanFace className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {!hasEnrolledFace
+                  ? lang === "bn"
+                    ? "প্রথমবার ফেস এনরোল বাকি · একটানা ৩ ঘণ্টা শিফট যাচাইয়ের আগে আপনার মুখ নিবন্ধন করুন"
+                    : "Face enrollment pending · Register your face once for 3-hour shift matching"
+                  : lang === "bn"
+                    ? "বায়োমেট্রিক ফেস নিবন্ধিত: একটানা ৩ ঘণ্টা কাজ চালু থাকলে মুখ ম্যাচ ও GPS যাচাই চাইবে"
+                    : "Biometric Face Enrolled: 3 continuous shift hours triggers Live Face Match & GPS check"}
+              </span>
+            </div>
+            {activeSession && (
               <span className="font-mono-tabular text-slate-500">
                 {(() => {
                   const baseline = Math.max(activeSession.checkInMs, lastActivityAtMs);
@@ -2339,12 +2337,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     Math.ceil((INACTIVITY_LIMIT_MS - Math.max(0, nowMs - baseline)) / 60000)
                   );
                   return lang === "bn"
-                    ? `পরবর্তী যাচাই লিমিট: ${formatDurationCompact(remainMins, lang, nf)}`
-                    : `Inactivity limit in ${formatDurationCompact(remainMins, lang, nf)}`;
+                    ? `পরবর্তী ৩-ঘণ্টা ফেস যাচাই: ${formatDurationCompact(remainMins, lang, nf)}`
+                    : `Next 3h face check in ${formatDurationCompact(remainMins, lang, nf)}`;
                 })()}
               </span>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Smart GPS Geofence Details & Controls */}
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -3070,15 +3068,22 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       />
 
       <LiveFaceVerifyModal
-        open={Boolean(activeSession && (presenceChallenge || manualFaceModalOpen))}
+        open={Boolean((activeSession && presenceChallenge) || manualFaceModalOpen)}
         lang={lang}
         nf={nf}
         employeeName={currentUser.name}
+        enrolledDescriptor={currentUser.faceDescriptor}
+        faceEnrolledAt={currentUser.faceEnrolledAt}
         shopLat={shop.latitude}
         shopLng={shop.longitude}
         geofenceRadius={shop.geofenceRadius}
-        isMandatoryChallenge={Boolean(presenceChallenge)}
+        isMandatoryChallenge={Boolean(activeSession && presenceChallenge)}
         remainingGraceSec={presenceChallenge?.remainingSec ?? PRESENCE_GRACE_SEC}
+        onEnrollFace={async (descriptor) => {
+          await enrollEmployeeFaceApi(token, descriptor);
+          await onRefresh();
+          void syncToCloudNow().catch(() => undefined);
+        }}
         onClose={() => setManualFaceModalOpen(false)}
         onEndShiftInstead={() => {
           setManualFaceModalOpen(false);
@@ -3097,19 +3102,25 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           } catch {
             // ignore
           }
-          await recordEmployeeHeartbeatApi(token, {
-            latitude: res.latitude,
-            longitude: res.longitude,
-            accuracy: res.accuracy,
-            distanceMeters: res.distanceMeters ?? undefined,
-            presenceVerified: true,
-            verificationMethod: res.method,
-            clientTimestampMs: ts,
-          }).catch(() => undefined);
+          if (activeSessionRef.current) {
+            await recordEmployeeHeartbeatApi(token, {
+              latitude: res.latitude,
+              longitude: res.longitude,
+              accuracy: res.accuracy,
+              distanceMeters: res.distanceMeters ?? undefined,
+              presenceVerified: true,
+              verificationMethod: res.method,
+              clientTimestampMs: ts,
+            }).catch(() => undefined);
+          }
           onToast(
-            lang === "bn"
-              ? "✅ লাইভ ফেস ও লোকেশন যাচাই সম্পন্ন হয়েছে!"
-              : "✅ Live Face & GPS presence verified!"
+            res.justEnrolled
+              ? lang === "bn"
+                ? "✅ আপনার মুখের বায়োমেট্রিক প্রথমবার নিবন্ধন ও যাচাই সম্পন্ন হয়েছে!"
+                : "✅ Biometric face enrolled & verified for the first time!"
+              : lang === "bn"
+                ? `✅ লাইভ ফেস ম্যাচ${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} ও লোকেশন যাচাই সম্পন্ন হয়েছে!`
+                : `✅ Live face match${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} & GPS verified!`
           );
           await onRefresh();
           void syncToCloudNow().catch(() => undefined);

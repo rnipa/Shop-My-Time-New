@@ -328,7 +328,8 @@ service cloud.firestore {
           'hourlyRateBdt', 'dailySalaryBdt', 'monthlySalaryBdt', 'shiftId',
           'shiftName', 'shiftStart', 'shiftEnd', 'workingHours', 'breakMinutes',
           'weeklyHoliday', 'canManualCheckIn', 'canCloseShop', 'isCheckedIn',
-          'lastCheckInMs', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+          'lastCheckInMs', 'faceDescriptor', 'faceEnrolledAt',
+          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
         ]) &&
         data.id is string && data.id == pathEmpId && isValidId(data.id) &&
         data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
@@ -355,6 +356,8 @@ service cloud.firestore {
         data.canCloseShop is bool &&
         data.isCheckedIn is bool &&
         (!('lastCheckInMs' in data) || data.lastCheckInMs == null || (data.lastCheckInMs is number && data.lastCheckInMs >= 0)) &&
+        (!('faceDescriptor' in data) || data.faceDescriptor == null || (data.faceDescriptor is list && data.faceDescriptor.size() == 64 && data.faceDescriptor[0] is number && data.faceDescriptor[0] >= -1 && data.faceDescriptor[0] <= 1)) &&
+        (!('faceEnrolledAt' in data) || data.faceEnrolledAt == null || (data.faceEnrolledAt is number && data.faceEnrolledAt >= 0)) &&
         data.createdAtMs is number && data.createdAtMs >= 0 &&
         data.updatedAtMs is number && data.updatedAtMs >= 0 &&
         data.createdAt is timestamp &&
@@ -822,8 +825,21 @@ service cloud.firestore {
               incoming().monthlySalaryBdt == existing().monthlySalaryBdt &&
               incoming().canManualCheckIn == existing().canManualCheckIn &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'isCheckedIn', 'lastCheckInMs', 'canCloseShop', 'updatedAtMs', 'updatedAt'
-              ])
+                'isCheckedIn', 'lastCheckInMs', 'canCloseShop',
+                'faceDescriptor', 'faceEnrolledAt',
+                'updatedAtMs', 'updatedAt'
+              ]) &&
+              (
+                !incoming().diff(existing()).affectedKeys().hasAny(['faceDescriptor', 'faceEnrolledAt']) ||
+                (
+                  (!('faceDescriptor' in existing()) || existing().faceDescriptor == null) &&
+                  incoming().faceDescriptor is list &&
+                  incoming().faceDescriptor.size() == 64 &&
+                  'faceEnrolledAt' in incoming() &&
+                  incoming().faceEnrolledAt is number &&
+                  incoming().faceEnrolledAt > 0
+                )
+              )
             )
           );
         allow delete: if isValidId(shopId) && isValidId(employeeId) && isV3ShopOwner(shopId);

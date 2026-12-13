@@ -26,6 +26,8 @@ import {
   PlusCircle,
   Printer,
   RefreshCw,
+  RotateCcw,
+  ScanFace,
   Search,
   Send,
   Settings,
@@ -89,6 +91,7 @@ import {
   formatIntegrityFlagLabel,
   getLogIntegrityFlags,
 } from "../utils/antiCheat";
+import { isValidFaceDescriptor } from "../utils/faceBiometrics";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase/firebase";
 import {
@@ -823,6 +826,27 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       void syncAdminToCloudNow().catch(() => undefined);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Failed to remove employee");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetEmployeeFace = async (emp: TeamMember) => {
+    setBusy(true);
+    try {
+      const res = await updateEmployeeAdminApi(token, emp.id, { resetFace: true });
+      if (editingEmp?.id === emp.id) {
+        setEditingEmp(res.employee);
+      }
+      onToast(
+        lang === "bn"
+          ? `${emp.name}-এর ফেস এনরোলমেন্ট রিসেট করা হয়েছে — পরবর্তী যাচাইয়ে নতুন মুখ নিবন্ধন করতে হবে।`
+          : `Biometric face enrollment reset for ${emp.name}. They will re-enroll on next check.`
+      );
+      await onRefresh();
+      void syncAdminToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to reset face enrollment");
     } finally {
       setBusy(false);
     }
@@ -2182,6 +2206,22 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <span>{lang === "bn" ? "ঘণ্টা:" : "Hourly:"} {formatCurrencyBDT(emp.hourlyRateBdt, nf, 0)}/hr</span>
                             <span>{lang === "bn" ? "মোট:" : "Total:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
                             <span>{lang === "bn" ? "সাপ্তাহিক ছুটি:" : "Off:"} {weekdays[emp.weeklyHoliday ?? 5]}</span>
+                            <span
+                              className={`inline-flex items-center gap-1 font-semibold ${
+                                isValidFaceDescriptor(emp.faceDescriptor)
+                                  ? "text-emerald-600 dark:text-[#34D399]"
+                                  : "text-amber-500"
+                              }`}
+                            >
+                              <ScanFace className="w-3.5 h-3.5" />
+                              {isValidFaceDescriptor(emp.faceDescriptor)
+                                ? lang === "bn"
+                                  ? `ফেস নিবন্ধিত${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
+                                  : `Face Enrolled${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
+                                : lang === "bn"
+                                  ? "ফেস এনরোল বাকি"
+                                  : "Face Pending"}
+                            </span>
                           </div>
 
                           <div className="text-xs font-mono-tabular flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
@@ -2257,6 +2297,18 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <UserCog className="w-3.5 h-3.5" />
                             <span>{lang === "bn" ? "এডিট" : "Edit"}</span>
                           </button>
+
+                          {isValidFaceDescriptor(emp.faceDescriptor) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleResetEmployeeFace(emp)}
+                              className="min-h-[38px] px-3 rounded-xl border border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{lang === "bn" ? "ফেস রিসেট" : "Reset Face"}</span>
+                            </button>
+                          )}
 
                           {removingEmpId === emp.id ? (
                             <div className="inline-flex items-center gap-1">
@@ -3671,6 +3723,43 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <input type="checkbox" checked={fCanCloseShop} onChange={(e) => setFCanCloseShop(e.target.checked)} className="w-4 h-4 accent-amber-500" />
               </label>
             </div>
+
+            {editingEmp && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs space-y-0.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <ScanFace className="w-4 h-4 text-emerald-600 dark:text-[#34D399]" />
+                    <span>
+                      {isValidFaceDescriptor(editingEmp.faceDescriptor)
+                        ? lang === "bn"
+                          ? "বায়োমেট্রিক ফেস নিবন্ধিত (লক করা)"
+                          : "Biometric Face Enrolled (Locked)"
+                        : lang === "bn"
+                          ? "বায়োমেট্রিক ফেস এখনো এনরোল হয়নি"
+                          : "Biometric Face Not Enrolled Yet"}
+                    </span>
+                  </div>
+                  {isValidFaceDescriptor(editingEmp.faceDescriptor) && editingEmp.faceEnrolledAt && (
+                    <div className="text-[11px] font-mono-tabular text-slate-500">
+                      {lang === "bn" ? "নিবন্ধনের সময়:" : "Enrolled:"}{" "}
+                      {formatDateDhaka(getDhakaDateParts(editingEmp.faceEnrolledAt).dateStr, lang, nf)} ·{" "}
+                      {formatTimeDhaka(editingEmp.faceEnrolledAt, lang, nf)}
+                    </div>
+                  )}
+                </div>
+                {isValidFaceDescriptor(editingEmp.faceDescriptor) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleResetEmployeeFace(editingEmp)}
+                    className="min-h-[36px] px-3 rounded-xl border border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{lang === "bn" ? "ফেস রিসেট করুন" : "Reset Face"}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-2 pt-2">
               {editingEmp && (
