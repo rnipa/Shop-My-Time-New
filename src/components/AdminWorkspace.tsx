@@ -4,6 +4,7 @@ import {
   BarChart3,
   Calculator,
   CalendarClock,
+  Camera,
   ClipboardList,
   Clock,
   Cloud,
@@ -47,6 +48,7 @@ import {
 } from "lucide-react";
 import {
   addEmployeeAdminApi,
+  adminEnrollEmployeeFaceApi,
   clearResolvedRequestsAdminApi,
   closeStaleAttendanceAdminApi,
   createWalletTxAdminApi,
@@ -91,7 +93,11 @@ import {
   formatIntegrityFlagLabel,
   getLogIntegrityFlags,
 } from "../utils/antiCheat";
-import { isValidFaceDescriptor } from "../utils/faceBiometrics";
+import {
+  isLegacyFaceDescriptor,
+  isNeuralFaceDescriptor,
+  isValidFaceDescriptor,
+} from "../utils/faceBiometrics";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase/firebase";
 import {
@@ -117,6 +123,7 @@ import {
   useAlertCenterState,
 } from "./NotificationCenterModal";
 import { TeamCharts } from "./TeamCharts";
+import { LiveFaceVerifyModal } from "./LiveFaceVerifyModal";
 
 type AdminNavTab = "OVERVIEW" | "EMPLOYEES" | "REPORTS" | "SHIFTS" | "REQUESTS" | "SETTINGS";
 
@@ -557,6 +564,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [fStatus, setFStatus] = useState<StaffStatus>("ACTIVE");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [removingEmpId, setRemovingEmpId] = useState<string | null>(null);
+  const [faceScanTarget, setFaceScanTarget] = useState<{
+    emp: TeamMember;
+    mode: "ADMIN_ENROLL" | "ADMIN_VERIFY";
+  } | null>(null);
   const [showEmpPass, setShowEmpPass] = useState(false);
   const [syncModalCode, setSyncModalCode] = useState<string | null>(null);
 
@@ -2160,6 +2171,38 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 </button>
               </div>
 
+              {/* AI Biometric Face Enrollment Overview Strip */}
+              {(() => {
+                const aiCount = staffOnly.filter((e) => isNeuralFaceDescriptor(e.faceDescriptor)).length;
+                const legacyCount = staffOnly.filter((e) => isLegacyFaceDescriptor(e.faceDescriptor)).length;
+                const pendingCount = staffOnly.length - aiCount - legacyCount;
+                return (
+                  <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50/80 dark:bg-[#0B1120]/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 font-bold text-[#0F172A] dark:text-slate-100">
+                      <ScanFace className="w-4 h-4 text-teal-500" />
+                      <span>
+                        {lang === "bn"
+                          ? "AI ফেস রিকগনিশন (১২৮-ডি) স্ট্যাটাস"
+                          : "AI Face Recognition (128-D) Status"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] font-bold">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-teal-300 border border-emerald-500/25">
+                        {lang === "bn" ? "AI নিবন্ধিত:" : "AI Ready:"} {formatNumber(aiCount, nf)}
+                      </span>
+                      {legacyCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+                          {lang === "bn" ? "আপগ্রেড বাকি:" : "Legacy:"} {formatNumber(legacyCount, nf)}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-md bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                        {lang === "bn" ? "এনরোল বাকি:" : "Pending:"} {formatNumber(pendingCount, nf)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {filteredStaff.length === 0 ? (
                 <p className="py-12 text-center text-xs text-slate-500">
                   {lang === "bn" ? "কোনো কর্মচারী পাওয়া যায়নি।" : "No matching employees found."}
@@ -2208,19 +2251,25 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <span>{lang === "bn" ? "সাপ্তাহিক ছুটি:" : "Off:"} {weekdays[emp.weeklyHoliday ?? 5]}</span>
                             <span
                               className={`inline-flex items-center gap-1 font-semibold ${
-                                isValidFaceDescriptor(emp.faceDescriptor)
-                                  ? "text-emerald-600 dark:text-[#34D399]"
-                                  : "text-amber-500"
+                                isNeuralFaceDescriptor(emp.faceDescriptor)
+                                  ? "text-emerald-600 dark:text-teal-300"
+                                  : isLegacyFaceDescriptor(emp.faceDescriptor)
+                                    ? "text-amber-600 dark:text-amber-300"
+                                    : "text-sky-600 dark:text-sky-300"
                               }`}
                             >
                               <ScanFace className="w-3.5 h-3.5" />
-                              {isValidFaceDescriptor(emp.faceDescriptor)
+                              {isNeuralFaceDescriptor(emp.faceDescriptor)
                                 ? lang === "bn"
-                                  ? `ফেস নিবন্ধিত${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
-                                  : `Face Enrolled${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
-                                : lang === "bn"
-                                  ? "ফেস এনরোল বাকি"
-                                  : "Face Pending"}
+                                  ? `AI ফেস নিবন্ধিত${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
+                                  : `AI Face Ready${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
+                                : isLegacyFaceDescriptor(emp.faceDescriptor)
+                                  ? lang === "bn"
+                                    ? "পুরনো ফেস — AI আপগ্রেড বাকি"
+                                    : "Legacy Face — Upgrade Needed"
+                                  : lang === "bn"
+                                    ? "ফেস এনরোল বাকি"
+                                    : "Face Pending"}
                             </span>
                           </div>
 
@@ -2298,12 +2347,46 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                             <span>{lang === "bn" ? "এডিট" : "Edit"}</span>
                           </button>
 
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              setFaceScanTarget({ emp, mode: "ADMIN_ENROLL" })
+                            }
+                            className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>
+                              {isNeuralFaceDescriptor(emp.faceDescriptor)
+                                ? lang === "bn"
+                                  ? "পুনরায় ফেস স্ক্যান"
+                                  : "Re-Scan Face"
+                                : lang === "bn"
+                                  ? "AI ফেস স্ক্যান"
+                                  : "Scan Face (AI)"}
+                            </span>
+                          </button>
+
+                          {isNeuralFaceDescriptor(emp.faceDescriptor) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setFaceScanTarget({ emp, mode: "ADMIN_VERIFY" })
+                              }
+                              className="min-h-[38px] px-3 rounded-xl border border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <ScanFace className="w-3.5 h-3.5" />
+                              <span>{lang === "bn" ? "ফেস টেস্ট" : "Test Face"}</span>
+                            </button>
+                          )}
+
                           {isValidFaceDescriptor(emp.faceDescriptor) && (
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => void handleResetEmployeeFace(emp)}
-                              className="min-h-[38px] px-3 rounded-xl border border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
+                              className="min-h-[38px] px-3 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>{lang === "bn" ? "ফেস রিসেট" : "Reset Face"}</span>
@@ -3730,15 +3813,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs space-y-0.5">
                   <div className="font-bold flex items-center gap-1.5">
-                    <ScanFace className="w-4 h-4 text-emerald-600 dark:text-[#34D399]" />
+                    <ScanFace className="w-4 h-4 text-teal-500" />
                     <span>
-                      {isValidFaceDescriptor(editingEmp.faceDescriptor)
+                      {isNeuralFaceDescriptor(editingEmp.faceDescriptor)
                         ? lang === "bn"
-                          ? "বায়োমেট্রিক ফেস নিবন্ধিত (লক করা)"
-                          : "Biometric Face Enrolled (Locked)"
-                        : lang === "bn"
-                          ? "বায়োমেট্রিক ফেস এখনো এনরোল হয়নি"
-                          : "Biometric Face Not Enrolled Yet"}
+                          ? "১২৮-ডি AI ফেস নিবন্ধিত (সক্রিয়)"
+                          : "128-D AI Face Enrolled (Active)"
+                        : isLegacyFaceDescriptor(editingEmp.faceDescriptor)
+                          ? lang === "bn"
+                            ? "পুরনো ৬৪-ডি ফেস — AI আপগ্রেড প্রয়োজন"
+                            : "Legacy 64-D Face — Upgrade to AI"
+                          : lang === "bn"
+                            ? "AI ফেস এখনো এনরোল হয়নি"
+                            : "AI Face Not Enrolled Yet"}
                     </span>
                   </div>
                   {isValidFaceDescriptor(editingEmp.faceDescriptor) && editingEmp.faceEnrolledAt && (
@@ -3749,17 +3836,47 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     </div>
                   )}
                 </div>
-                {isValidFaceDescriptor(editingEmp.faceDescriptor) && (
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleResetEmployeeFace(editingEmp)}
-                    className="min-h-[36px] px-3 rounded-xl border border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 text-xs font-bold inline-flex items-center gap-1.5"
+                    onClick={() => {
+                      const target = editingEmp;
+                      setEmpModalOpen(false);
+                      setFaceScanTarget({ emp: target, mode: "ADMIN_ENROLL" });
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{lang === "bn" ? "ফেস রিসেট করুন" : "Reset Face"}</span>
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{lang === "bn" ? "ক্যামেরায় ফেস স্ক্যান" : "Scan Face Now"}</span>
                   </button>
-                )}
+                  {isNeuralFaceDescriptor(editingEmp.faceDescriptor) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const target = editingEmp;
+                        setEmpModalOpen(false);
+                        setFaceScanTarget({ emp: target, mode: "ADMIN_VERIFY" });
+                      }}
+                      className="min-h-[36px] px-3 rounded-xl border border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <ScanFace className="w-3.5 h-3.5" />
+                      <span>{lang === "bn" ? "ফেস টেস্ট" : "Test Face"}</span>
+                    </button>
+                  )}
+                  {isValidFaceDescriptor(editingEmp.faceDescriptor) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleResetEmployeeFace(editingEmp)}
+                      className="min-h-[36px] px-3 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{lang === "bn" ? "ফেস রিসেট" : "Reset Face"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -4201,6 +4318,44 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         nf={nf}
         onToast={onToast}
       />
+
+      {faceScanTarget && (
+        <LiveFaceVerifyModal
+          open={Boolean(faceScanTarget)}
+          mode={faceScanTarget.mode}
+          lang={lang}
+          nf={nf}
+          employeeName={faceScanTarget.emp.name}
+          enrolledDescriptor={faceScanTarget.emp.faceDescriptor}
+          faceEnrolledAt={faceScanTarget.emp.faceEnrolledAt}
+          requireGps={false}
+          defaultFacingMode="environment"
+          onEnrollFace={async (descriptor) => {
+            await adminEnrollEmployeeFaceApi(token, faceScanTarget.emp.id, descriptor);
+            await onRefresh();
+            if (firebaseUser) {
+              void pushAdminSnapshotToCloud(
+                firebaseUser,
+                snapshotRef.current,
+                cloudTrackerRef.current
+              ).catch(() => undefined);
+            }
+          }}
+          onVerified={async (res) => {
+            onToast(
+              res.justEnrolled
+                ? lang === "bn"
+                  ? `✅ ${faceScanTarget.emp.name}-এর ১২৮-ডি AI ফেস প্রোফাইল সফলভাবে সেভ হয়েছে!`
+                  : `✅ 128-D AI face profile enrolled for ${faceScanTarget.emp.name}!`
+                : lang === "bn"
+                  ? `✅ ${faceScanTarget.emp.name}-এর AI ফেস ম্যাচ সফল (${res.matchScorePct ?? 0}%)!`
+                  : `✅ AI face matched for ${faceScanTarget.emp.name} (${res.matchScorePct ?? 0}%)!`
+            );
+            await onRefresh();
+          }}
+          onClose={() => setFaceScanTarget(null)}
+        />
+      )}
     </div>
   );
 };

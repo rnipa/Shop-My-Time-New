@@ -89,7 +89,10 @@ import {
   validateGpsSample,
   verifyServerClockSkew,
 } from "../utils/antiCheat";
-import { isValidFaceDescriptor } from "../utils/faceBiometrics";
+import {
+  isLegacyFaceDescriptor,
+  isNeuralFaceDescriptor,
+} from "../utils/faceBiometrics";
 import {
   ExitConfirmationTracker,
   GpsSmoother,
@@ -203,7 +206,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   });
   const lastActivityAtRef = useRef<number>(lastActivityAtMs);
   lastActivityAtRef.current = lastActivityAtMs;
-  const hasEnrolledFace = isValidFaceDescriptor(currentUser.faceDescriptor);
+  const hasNeuralFace = isNeuralFaceDescriptor(currentUser.faceDescriptor);
+  const hasLegacyFace = isLegacyFaceDescriptor(currentUser.faceDescriptor);
+  const hasEnrolledFace = hasNeuralFace || hasLegacyFace;
   const [presenceChallenge, setPresenceChallenge] = useState<{
     triggeredAtMs: number;
     remainingSec: number;
@@ -2336,49 +2341,57 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               </button>
             )}
 
-            {/* First-Time Face Enrollment OR 3-Hour Live Face Match Button */}
-            {(activeSession || !hasEnrolledFace) && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setManualFaceModalOpen(true)}
-                className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] sm:col-span-2 lg:col-span-1 ${
-                  presenceChallenge
-                    ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
-                    : !hasEnrolledFace
-                      ? "bg-sky-600 hover:bg-sky-500 text-white"
-                      : "border border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399] hover:bg-emerald-600/20"
-                }`}
-              >
-                {hasEnrolledFace ? <Camera className="w-4 h-4" /> : <ScanFace className="w-4 h-4" />}
-                <span>
-                  {!hasEnrolledFace
+            {/* First-Time AI Face Enrollment, Legacy Upgrade, OR Live AI Face Match Button */}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setManualFaceModalOpen(true)}
+              className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] sm:col-span-2 lg:col-span-1 ${
+                presenceChallenge
+                  ? "bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md shadow-amber-900/25"
+                  : !hasNeuralFace
+                    ? hasLegacyFace
+                      ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md"
+                      : "bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white shadow-md shadow-sky-900/25"
+                    : "border border-teal-500/40 bg-emerald-500/10 text-emerald-700 dark:text-teal-300 hover:bg-emerald-500/20"
+              }`}
+            >
+              {hasNeuralFace ? <Camera className="w-4 h-4" /> : <ScanFace className="w-4 h-4" />}
+              <span>
+                {!hasEnrolledFace
+                  ? lang === "bn"
+                    ? "প্রথমবার AI ফেস এনরোল"
+                    : "First-Time AI Face Enroll"
+                  : hasLegacyFace
                     ? lang === "bn"
-                      ? "প্রথমবার ফেস এনরোল করুন"
-                      : "First-Time Face Enroll"
+                      ? "AI ফেসে আপগ্রেড করুন"
+                      : "Upgrade to AI Face"
                     : lang === "bn"
-                      ? "লাইভ ফেস যাচাই (ম্যাচ)"
-                      : "Live Face Match Check"}
-                </span>
-              </button>
-            )}
+                      ? "লাইভ AI ফেস যাচাই"
+                      : "Live AI Face Check"}
+              </span>
+            </button>
           </div>
 
           <div
             className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              !hasEnrolledFace
-                ? "border-sky-500/30 bg-sky-500/10"
-                : "border-emerald-600/25 bg-emerald-600/5"
+              hasLegacyFace
+                ? "border-amber-500/35 bg-amber-500/10"
+                : !hasNeuralFace
+                  ? "border-sky-500/30 bg-sky-500/10"
+                  : "border-teal-500/25 bg-emerald-500/8"
             }`}
           >
             <div
               className={`flex items-center gap-2 font-semibold ${
-                !hasEnrolledFace
-                  ? "text-sky-700 dark:text-sky-300"
-                  : "text-emerald-700 dark:text-[#34D399]"
+                hasLegacyFace
+                  ? "text-amber-700 dark:text-amber-300"
+                  : !hasNeuralFace
+                    ? "text-sky-700 dark:text-sky-300"
+                    : "text-emerald-700 dark:text-teal-300"
               }`}
             >
-              {hasEnrolledFace ? (
+              {hasNeuralFace ? (
                 <ShieldCheck className="w-4 h-4 shrink-0" />
               ) : (
                 <ScanFace className="w-4 h-4 shrink-0" />
@@ -2386,11 +2399,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <span>
                 {!hasEnrolledFace
                   ? lang === "bn"
-                    ? "প্রথমবার ফেস এনরোল বাকি · একটানা ৩ ঘণ্টা শিফট যাচাইয়ের আগে আপনার মুখ নিবন্ধন করুন"
-                    : "Face enrollment pending · Register your face once for 3-hour shift matching"
-                  : lang === "bn"
-                    ? "বায়োমেট্রিক ফেস নিবন্ধিত: একটানা ৩ ঘণ্টা কাজ চালু থাকলে মুখ ম্যাচ ও GPS যাচাই চাইবে"
-                    : "Biometric Face Enrolled: 3 continuous shift hours triggers Live Face Match & GPS check"}
+                    ? "প্রথমবার ১২৮-ডি AI ফেস এনরোল বাকি · নিবন্ধন করলে যেকোনো আলোতে নির্ভুল যাচাই হবে"
+                    : "128-D AI face enrollment pending · Register once for accurate matching in any lighting"
+                  : hasLegacyFace
+                    ? lang === "bn"
+                      ? "পুরনো ফেস ডাটা পাওয়া গেছে · নির্ভুল ম্যাচিংয়ের জন্য এখনই ১২৮-ডি AI ফেসে আপগ্রেড করুন"
+                      : "Legacy face template found · Tap Upgrade to switch to 128-D AI recognition"
+                    : lang === "bn"
+                      ? "১২৮-ডি AI ফেস নিবন্ধিত: একটানা ৩ ঘণ্টা কাজ চালু থাকলে লাইভ ফেস ম্যাচ ও GPS যাচাই চাইবে"
+                      : "128-D AI Face Ready: 3 continuous shift hours triggers Live Face Match & GPS check"}
               </span>
             </div>
             {activeSession && (
@@ -3205,18 +3222,19 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               accuracy: res.accuracy,
               distanceMeters: res.distanceMeters ?? undefined,
               presenceVerified: true,
-              verificationMethod: res.method,
+              verificationMethod:
+                res.method === "FALLBACK_GPS" ? "FALLBACK_GPS" : "LIVE_FACE_GPS",
               clientTimestampMs: ts,
             }).catch(() => undefined);
           }
           onToast(
             res.justEnrolled
               ? lang === "bn"
-                ? "✅ আপনার মুখের বায়োমেট্রিক প্রথমবার নিবন্ধন ও যাচাই সম্পন্ন হয়েছে!"
-                : "✅ Biometric face enrolled & verified for the first time!"
+                ? "✅ আপনার ১২৮-ডি AI ফেস প্রোফাইল সফলভাবে নিবন্ধন ও যাচাই সম্পন্ন হয়েছে!"
+                : "✅ 128-D AI face profile enrolled & verified!"
               : lang === "bn"
-                ? `✅ লাইভ ফেস ম্যাচ${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} ও লোকেশন যাচাই সম্পন্ন হয়েছে!`
-                : `✅ Live face match${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} & GPS verified!`
+                ? `✅ লাইভ AI ফেস ম্যাচ${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} ও লোকেশন যাচাই সম্পন্ন হয়েছে!`
+                : `✅ Live AI face match${res.matchScorePct ? ` (${res.matchScorePct}%)` : ""} & GPS verified!`
           );
           await onRefresh();
           void syncToCloudNow().catch(() => undefined);

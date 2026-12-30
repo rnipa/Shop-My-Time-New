@@ -2222,7 +2222,13 @@ async function startServer() {
       res.status(404).json({ error: "Employee not found." });
       return;
     }
-    if (Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 64) {
+    const alreadyNeural =
+      Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 128;
+    const isUpgradingLegacy =
+      Array.isArray(user.faceDescriptor) &&
+      user.faceDescriptor.length === 64 &&
+      descriptor.length === 128;
+    if (alreadyNeural || (Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 64 && !isUpgradingLegacy)) {
       res.status(403).json({
         error: "আপনার মুখ ইতিমধ্যেই নিবন্ধিত আছে। পরিবর্তন করতে মালিককে রিসেট করতে বলুন।",
       });
@@ -2237,16 +2243,55 @@ async function startServer() {
     recordAudit(
       db,
       {
-        action: "EMPLOYEE_FACE_ENROLLED",
+        action: isUpgradingLegacy ? "EMPLOYEE_FACE_UPGRADED" : "EMPLOYEE_FACE_ENROLLED",
         actorId: user.id,
         actorName: user.name,
         actorRole: user.role,
-        detail: `${user.name} enrolled biometric face template`,
+        detail: isUpgradingLegacy
+          ? `${user.name} upgraded face profile to 128-D AI neural template`
+          : `${user.name} enrolled biometric face template`,
       },
       shopId
     );
     saveDb(db);
     res.json({ employee: sanitizeUser(user) });
+  });
+
+  app.post("/api/v2/admin/employees/:id/face-enroll", requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const descriptor = sanitizeFaceDescriptor(req.body?.descriptor);
+    if (!descriptor || descriptor.length !== 128) {
+      res.status(400).json({ error: "অবৈধ AI ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।" });
+      return;
+    }
+
+    const db = loadDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    const emp = db.users.find((u) => u.id === req.params.id && u.shopId === shopId);
+    if (!admin || !emp) {
+      res.status(404).json({ error: "Employee not found." });
+      return;
+    }
+
+    const now = Date.now();
+    emp.faceDescriptor = descriptor;
+    emp.faceEnrolledAt = now;
+    emp.updatedAt = now;
+
+    recordAudit(
+      db,
+      {
+        action: "ADMIN_FACE_ENROLLED",
+        actorId: admin.id,
+        actorName: admin.name,
+        actorRole: "ADMIN",
+        targetName: emp.name,
+        detail: `${admin.name} scanned & enrolled 128-D AI face profile for ${emp.name}`,
+      },
+      shopId
+    );
+    saveDb(db);
+    res.json({ employee: sanitizeUser(emp) });
   });
 
   app.post("/api/v2/employee/requests", requireAuth, (req: AuthedRequest, res) => {

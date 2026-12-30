@@ -193,12 +193,13 @@ function buildEmployeePayload(emp: TeamMember, existingCreatedAt?: Timestamp) {
     isCheckedIn: Boolean(emp.isCheckedIn),
     lastCheckInMs: typeof emp.lastCheckInMs === "number" ? emp.lastCheckInMs : null,
     faceDescriptor:
-      Array.isArray(emp.faceDescriptor) && emp.faceDescriptor.length === 64
+      Array.isArray(emp.faceDescriptor) &&
+      (emp.faceDescriptor.length === 128 || emp.faceDescriptor.length === 64)
         ? emp.faceDescriptor.map((v) => Math.round((Number(v) || 0) * 10000) / 10000)
         : null,
     faceEnrolledAt:
       Array.isArray(emp.faceDescriptor) &&
-      emp.faceDescriptor.length === 64 &&
+      (emp.faceDescriptor.length === 128 || emp.faceDescriptor.length === 64) &&
       typeof emp.faceEnrolledAt === "number"
         ? emp.faceEnrolledAt
         : null,
@@ -690,10 +691,16 @@ async function pushEmployeeActionToCloudImpl(
     try {
       const empRef = doc(db, "v3Shops", shopId, "employees", empId);
       const empSnap = await getDoc(empRef);
-      const remoteHasFace =
-        empSnap.exists() &&
-        Array.isArray(empSnap.data().faceDescriptor) &&
-        empSnap.data().faceDescriptor.length === 64;
+      const remoteLen =
+        empSnap.exists() && Array.isArray(empSnap.data().faceDescriptor)
+          ? empSnap.data().faceDescriptor.length
+          : 0;
+      const localLen = Array.isArray(snapshot.currentUser.faceDescriptor)
+        ? snapshot.currentUser.faceDescriptor.length
+        : 0;
+      const canPushFace =
+        (remoteLen === 0 && (localLen === 128 || localLen === 64)) ||
+        (remoteLen === 64 && localLen === 128);
       const empPatch: Record<string, unknown> = {
         isCheckedIn: Boolean(snapshot.currentUser.isCheckedIn),
         lastCheckInMs: snapshot.currentUser.lastCheckInMs ?? null,
@@ -702,9 +709,8 @@ async function pushEmployeeActionToCloudImpl(
         updatedAt: serverTimestamp(),
       };
       if (
-        !remoteHasFace &&
+        canPushFace &&
         Array.isArray(snapshot.currentUser.faceDescriptor) &&
-        snapshot.currentUser.faceDescriptor.length === 64 &&
         typeof snapshot.currentUser.faceEnrolledAt === "number" &&
         snapshot.currentUser.faceEnrolledAt > 0
       ) {
@@ -932,7 +938,8 @@ export function subscribeV3ShopCloud(params: {
               isCheckedIn: Boolean(d.isCheckedIn),
               lastCheckInMs: typeof d.lastCheckInMs === "number" ? d.lastCheckInMs : null,
               faceDescriptor:
-                Array.isArray(d.faceDescriptor) && d.faceDescriptor.length === 64
+                Array.isArray(d.faceDescriptor) &&
+                (d.faceDescriptor.length === 128 || d.faceDescriptor.length === 64)
                   ? d.faceDescriptor.map((v: unknown) => Number(v) || 0)
                   : null,
               faceEnrolledAt: typeof d.faceEnrolledAt === "number" ? d.faceEnrolledAt : null,
@@ -1002,7 +1009,8 @@ export function subscribeV3ShopCloud(params: {
             isCheckedIn: Boolean(d.isCheckedIn),
             lastCheckInMs: typeof d.lastCheckInMs === "number" ? d.lastCheckInMs : null,
             faceDescriptor:
-              Array.isArray(d.faceDescriptor) && d.faceDescriptor.length === 64
+              Array.isArray(d.faceDescriptor) &&
+              (d.faceDescriptor.length === 128 || d.faceDescriptor.length === 64)
                 ? d.faceDescriptor.map((v: unknown) => Number(v) || 0)
                 : null,
             faceEnrolledAt: typeof d.faceEnrolledAt === "number" ? d.faceEnrolledAt : null,

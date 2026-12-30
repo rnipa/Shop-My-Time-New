@@ -568,6 +568,21 @@ export async function enrollEmployeeFaceApi(
   });
 }
 
+export async function adminEnrollEmployeeFaceApi(
+  token: string,
+  employeeId: string,
+  descriptor: number[]
+): Promise<{ employee: TeamMember }> {
+  return apiFetch(`/api/v2/admin/employees/${encodeURIComponent(employeeId)}/face-enroll`, {
+    method: "POST",
+    token,
+    body: { descriptor },
+    localFallback: isLocalEngineToken(token)
+      ? () => localShopEngine.adminEnrollEmployeeFace(token, employeeId, descriptor)
+      : undefined,
+  });
+}
+
 export async function closeStaleAttendanceAdminApi(
   token: string,
   logId: string,

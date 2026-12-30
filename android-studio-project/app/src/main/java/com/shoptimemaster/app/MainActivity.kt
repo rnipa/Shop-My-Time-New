@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
             val granted = grants[Manifest.permission.CAMERA] == true ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             if (granted) {
-                req.grant(req.resources)
+                req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
             } else {
                 req.deny()
             }

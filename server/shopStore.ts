@@ -382,9 +382,9 @@ export function sanitizeUser(u: StoredUser) {
 }
 
 export function sanitizeFaceDescriptor(raw: unknown): number[] | null {
-  if (!Array.isArray(raw) || raw.length !== 64) return null;
+  if (!Array.isArray(raw) || (raw.length !== 128 && raw.length !== 64)) return null;
   const out: number[] = [];
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < raw.length; i++) {
     const v = Number(raw[i]);
     if (!Number.isFinite(v)) return null;
     out.push(Math.round(Math.max(-1, Math.min(1, v)) * 10000) / 10000);

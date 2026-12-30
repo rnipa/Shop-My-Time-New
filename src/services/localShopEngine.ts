@@ -3266,11 +3266,14 @@ export const localShopEngine = {
 
   enrollEmployeeFace(token: string, rawDescriptor: unknown): { employee: TeamMember } {
     const { uid, shopId } = verifyLocalToken(token);
-    if (!Array.isArray(rawDescriptor) || rawDescriptor.length !== 64) {
+    if (
+      !Array.isArray(rawDescriptor) ||
+      (rawDescriptor.length !== 128 && rawDescriptor.length !== 64)
+    ) {
       throw new Error("অবৈধ ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
     }
     const descriptor: number[] = [];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < rawDescriptor.length; i++) {
       const v = Number(rawDescriptor[i]);
       if (!Number.isFinite(v)) {
         throw new Error("অবৈধ ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
@@ -3283,7 +3286,18 @@ export const localShopEngine = {
     if (!user) {
       throw new Error("কর্মচারী পাওয়া যায়নি।");
     }
-    if (Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 64) {
+    const alreadyNeural =
+      Array.isArray(user.faceDescriptor) && user.faceDescriptor.length === 128;
+    const isUpgradingLegacy =
+      Array.isArray(user.faceDescriptor) &&
+      user.faceDescriptor.length === 64 &&
+      descriptor.length === 128;
+    if (
+      alreadyNeural ||
+      (Array.isArray(user.faceDescriptor) &&
+        user.faceDescriptor.length === 64 &&
+        !isUpgradingLegacy)
+    ) {
       throw new Error("আপনার মুখ ইতিমধ্যেই নিবন্ধিত আছে। পরিবর্তন করতে মালিককে রিসেট করতে বলুন।");
     }
 
@@ -3295,16 +3309,67 @@ export const localShopEngine = {
     recordAudit(
       db,
       {
-        action: "EMPLOYEE_FACE_ENROLLED",
+        action: isUpgradingLegacy ? "EMPLOYEE_FACE_UPGRADED" : "EMPLOYEE_FACE_ENROLLED",
         actorId: user.id,
         actorName: user.name,
         actorRole: user.role,
-        detail: `${user.name} enrolled biometric face template`,
+        detail: isUpgradingLegacy
+          ? `${user.name} upgraded face profile to 128-D AI neural template`
+          : `${user.name} enrolled biometric face template`,
       },
       shopId
     );
     saveLocalDb(db);
     return { employee: sanitizeUser(user) };
+  },
+
+  adminEnrollEmployeeFace(
+    token: string,
+    employeeId: string,
+    rawDescriptor: unknown
+  ): { employee: TeamMember } {
+    const { uid, shopId } = verifyLocalToken(token);
+    if (!Array.isArray(rawDescriptor) || rawDescriptor.length !== 128) {
+      throw new Error("অবৈধ AI ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
+    }
+    const descriptor: number[] = [];
+    for (let i = 0; i < 128; i++) {
+      const v = Number(rawDescriptor[i]);
+      if (!Number.isFinite(v)) {
+        throw new Error("অবৈধ AI ফেস বায়োমেট্রিক ডাটা পাওয়া গেছে।");
+      }
+      descriptor.push(Math.round(Math.max(-1, Math.min(1, v)) * 10000) / 10000);
+    }
+
+    const db = loadLocalDb();
+    const admin = db.users.find((u) => u.id === uid && u.shopId === shopId && u.role === "ADMIN");
+    const emp = db.users.find((u) => u.id === employeeId && u.shopId === shopId);
+    if (!admin) {
+      throw new Error("এই কাজের জন্য অ্যাডমিন অনুমতি প্রয়োজন।");
+    }
+    if (!emp) {
+      throw new Error("কর্মচারী পাওয়া যায়নি।");
+    }
+
+    const now = Date.now();
+    emp.faceDescriptor = descriptor;
+    emp.faceEnrolledAt = now;
+    emp.updatedAt = now;
+
+    recordAudit(
+      db,
+      {
+        action: "ADMIN_FACE_ENROLLED",
+        actorId: admin.id,
+        actorName: admin.name,
+        actorRole: "ADMIN",
+        targetName: emp.name,
+        detail: `${admin.name} scanned & enrolled 128-D AI face profile for ${emp.name}`,
+      },
+      shopId
+    );
+    saveLocalDb(db);
+    return { employee: sanitizeUser(emp) };
   },
 
   mergeCloudShopSnapshot(input: {

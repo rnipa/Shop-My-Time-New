@@ -55,18 +55,29 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          globIgnores: ['**/downloads/**', '**/assets/aistudio/**'],
+          globIgnores: ['**/downloads/**', '**/assets/aistudio/**', '**/models/**'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/downloads\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/downloads\//, /^\/models\//],
           runtimeCaching: [
             {
               urlPattern: /^\/api\//,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/models\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'stm-face-models-v1',
+                expiration: {
+                  maxEntries: 16,
+                  maxAgeSeconds: 60 * 60 * 24 * 180,
+                },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
