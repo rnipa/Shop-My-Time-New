@@ -221,24 +221,58 @@ class AndroidBridge(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val prio = if (isUrgent || severity == "urgent") {
-            NotificationCompat.PRIORITY_HIGH
+        val urgent = isUrgent || severity == "urgent"
+        val channelId = if (urgent) {
+            ShopLocationService.CHANNEL_FACE_ALARM
+        } else {
+            ShopLocationService.CHANNEL_ALERTS
+        }
+        val prio = if (urgent) {
+            NotificationCompat.PRIORITY_MAX
         } else {
             NotificationCompat.PRIORITY_DEFAULT
         }
 
-        val notif = NotificationCompat.Builder(activity, ShopLocationService.CHANNEL_ALERTS)
+        val builder = NotificationCompat.Builder(activity, channelId)
             .setSmallIcon(R.drawable.ic_notif_shop)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(prio)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pi)
-            .build()
 
-        mgr.notify(notifCounter.incrementAndGet(), notif)
+        if (urgent) {
+            builder
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVibrate(ShopLocationService.ALARM_VIBRATION_PATTERN)
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS)
+        } else if (severity == "warning") {
+            builder.setVibrate(longArrayOf(0L, 280L, 100L, 280L))
+        }
+
+        mgr.notify(notifCounter.incrementAndGet(), builder.build())
+        if (urgent) {
+            ShopLocationService.triggerStrongVibration(activity)
+        }
         return true
+    }
+
+    @JavascriptInterface
+    fun recordFaceVerified(timestampMs: Double) {
+        val ts = if (timestampMs > 0.0) timestampMs.toLong() else System.currentTimeMillis()
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putLong(ShopLocationService.KEY_LAST_FACE_VERIFIED_MS, ts)
+            .remove(ShopLocationService.KEY_LAST_FACE_ALERT_MS)
+            .apply()
+    }
+
+    @JavascriptInterface
+    fun getLastFaceVerifiedMs(): Double {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(ShopLocationService.KEY_LAST_FACE_VERIFIED_MS, 0L).toDouble()
     }
 
     @JavascriptInterface
@@ -256,6 +290,8 @@ class AndroidBridge(
             .putString(ShopLocationService.KEY_SHOP_NAME, shopName)
             .putString(ShopLocationService.KEY_EMP_NAME, employeeName)
             .putLong(ShopLocationService.KEY_CHECKIN_MS, checkInMs.toLong())
+            .putLong(ShopLocationService.KEY_LAST_FACE_VERIFIED_MS, checkInMs.toLong())
+            .remove(ShopLocationService.KEY_LAST_FACE_ALERT_MS)
             .putLong(ShopLocationService.KEY_SHOP_LAT_BITS, java.lang.Double.doubleToRawLongBits(shopLat))
             .putLong(ShopLocationService.KEY_SHOP_LNG_BITS, java.lang.Double.doubleToRawLongBits(shopLng))
             .putInt(ShopLocationService.KEY_RADIUS_M, radiusMeters.coerceAtLeast(5))

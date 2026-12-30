@@ -23,6 +23,7 @@ import {
   Megaphone,
   MinusCircle,
   Moon,
+  MoreHorizontal,
   Plus,
   PlusCircle,
   Printer,
@@ -124,6 +125,25 @@ import {
 } from "./NotificationCenterModal";
 import { TeamCharts } from "./TeamCharts";
 import { LiveFaceVerifyModal } from "./LiveFaceVerifyModal";
+import { SalarySlipModal } from "./SalarySlipModal";
+import {
+  AdminPinOverlay,
+  AdminPinSettingsModal,
+  hasAdminPinConfigured,
+} from "./AdminPinLock";
+import {
+  AttendanceHeatmapCalendar,
+  ColorPalettePicker,
+  EmployeeAvatar,
+  EmptyStateCard,
+} from "./UiEnhancements";
+import { MonthlyPayrollReportModal } from "./MonthlyPayrollReportModal";
+import {
+  AutoBackupAndAndroidCard,
+  VoiceAlertToggleButton,
+} from "./AutoBackupAndAndroidCard";
+import { saveAutoBackupSnapshot } from "../utils/autoBackup";
+import { triggerVoiceAlert } from "../utils/voiceAlerts";
 
 type AdminNavTab = "OVERVIEW" | "EMPLOYEES" | "REPORTS" | "SHIFTS" | "REQUESTS" | "SETTINGS";
 
@@ -226,13 +246,43 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
     const scheduleRetry = () => {
       if (!active || retryTimer !== null) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       retryTimer = window.setTimeout(() => {
         retryTimer = null;
-        if (active) setCloudRetryTick((t) => t + 1);
-      }, 5000);
+        if (active && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+          setCloudRetryTick((t) => t + 1);
+        }
+      }, 15000);
     };
 
+    const handleOnline = () => {
+      if (!active) return;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      setCloudRetryTick((t) => t + 1);
+    };
+
+    const handleOffline = () => {
+      if (!active) return;
+      unsubCloud?.();
+      unsubCloud = null;
+      setCloudSyncStatus("ERROR");
+      setCloudSyncError("Offline mode — waiting for internet");
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     const startSync = async () => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        if (active) {
+          setCloudSyncStatus("ERROR");
+          setCloudSyncError("Offline mode — waiting for internet");
+        }
+        return;
+      }
       try {
         setCloudSyncStatus("SYNCING");
         await pushAdminSnapshotToCloud(firebaseUser, snapshotRef.current, tracker);
@@ -274,6 +324,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
     return () => {
       active = false;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       unsubCloud?.();
     };
@@ -437,6 +489,13 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           tag: `adm-req-${r.id}`,
           senderName: r.employeeName,
         });
+        triggerVoiceAlert(
+          r.type === "CLOSE_SHOP" ? "urgent" : "request",
+          lang === "bn"
+            ? `${r.employeeName} একটি নতুন আবেদন পাঠিয়েছেন`
+            : `New request from ${r.employeeName}`,
+          lang
+        );
         onToast(
           lang === "bn"
             ? `${r.employeeName} নতুন আবেদন পাঠিয়েছেন: ${r.title}`
@@ -481,6 +540,17 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           force: true,
           tag: `adm-chk-${e.id}-${e.isCheckedIn ? "in" : "out"}`,
         });
+        triggerVoiceAlert(
+          e.isCheckedIn ? "checkin" : "checkout",
+          e.isCheckedIn
+            ? lang === "bn"
+              ? `${e.name} দোকানে প্রবেশ করেছেন`
+              : `${e.name} checked in`
+            : lang === "bn"
+              ? `${e.name} দোকান থেকে বের হয়েছেন`
+              : `${e.name} checked out`,
+          lang
+        );
       }
     }
     prevEmpCheckMapRef.current = currentMap;
@@ -582,6 +652,45 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [wPayStatus, setWPayStatus] = useState<PaymentStatus>("COMPLETED");
   const [wReason, setWReason] = useState("");
   const [wNote, setWNote] = useState("");
+  const [wTxId, setWTxId] = useState("");
+
+  // Optional Admin 4-Digit PIN Lock
+  const [pinEnabled, setPinEnabled] = useState(() => hasAdminPinConfigured(shop.id));
+  const [pinLocked, setPinLocked] = useState(() => hasAdminPinConfigured(shop.id));
+  const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+
+  // 1-Click Salary Slip Modal (PNG / Print-PDF / WhatsApp)
+  const [salarySlipEmp, setSalarySlipEmp] = useState<TeamMember | null>(null);
+  // Monthly Closing & Payroll P&L Report Modal
+  const [monthlyReportOpen, setMonthlyReportOpen] = useState(false);
+  // Decluttered employee card secondary action dropdown
+  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+
+  // Silent rolling auto-backup snapshot (every 6 hours while Admin uses the dashboard)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void exportShopBackupApi(token)
+        .then((data) => {
+          if (data && typeof data === "object") {
+            saveAutoBackupSnapshot(
+              shop.id,
+              data as Record<string, unknown>,
+              lang === "bn" ? "অটো ব্যাকআপ" : "Auto Backup",
+              6 * 60 * 60 * 1000
+            );
+          }
+        })
+        .catch(() => undefined);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [shop.id, token, lang]);
+
+  useEffect(() => {
+    if (!openActionMenuId) return;
+    const close = () => setOpenActionMenuId(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [openActionMenuId]);
 
   // Interactive Salary Calculator Modal
   const [calcOpen, setCalcOpen] = useState(false);
@@ -981,6 +1090,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     setWalletModal({ emp, type: initialType });
     setWType(initialType);
     setWPayStatus("COMPLETED");
+    setWTxId("");
     if (initialType === "SALARY_PAYOUT") {
       setWAmount(net > 0 ? String(net) : String(emp.monthlySalaryBdt || 1000));
       setWMethod("CASH");
@@ -1082,6 +1192,14 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     }
     setBusy(true);
     try {
+      const cleanNote = wNote.trim();
+      const cleanTxId = wTxId.trim();
+      const composedNote =
+        cleanTxId && wType !== "FINE_CUT"
+          ? cleanNote
+            ? `${cleanNote} · TxID: ${cleanTxId}`
+            : `TxID: ${cleanTxId}`
+          : cleanNote || wReason.trim() || "-";
       await createWalletTxAdminApi(token, {
         employeeId: walletModal.emp.id,
         type: wType,
@@ -1089,7 +1207,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         method: wType === "FINE_CUT" ? "DEDUCTION" : wMethod,
         paymentStatus: wPayStatus,
         reasonCategory: wReason.trim() || wType,
-        note: wNote.trim() || wReason.trim() || "-",
+        note: composedNote,
       });
       onToast(
         wType === "FINE_CUT"
@@ -1404,7 +1522,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   return (
     <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#D5DFEC] dark:border-[#24334F] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r stm-glass-header p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
             <div className="w-9 h-9 rounded-xl stm-btn-primary text-white flex items-center justify-center shrink-0">
@@ -1451,12 +1569,18 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           </nav>
         </div>
 
-        <div className="space-y-2.5 pt-4 border-t border-[#D5DFEC] dark:border-[#24334F]">
+        <div className="space-y-2.5 pt-4 border-t border-[#DDE4F0] dark:border-[#22304D]">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] font-semibold text-slate-500">
+              {lang === "bn" ? "থিম রঙ" : "Palette"}
+            </span>
+            <ColorPalettePicker compact lang={lang} onToast={onToast} />
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleLanguage}
-              className="flex-1 min-h-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5"
+              className="flex-1 min-h-[38px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5"
             >
               {lang === "bn" ? "English" : "বাংলা"}
             </button>
@@ -1464,7 +1588,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               type="button"
               onClick={onToggleTheme}
               aria-label="Theme"
-              className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
+              className="min-h-[38px] min-w-[38px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
             >
               {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
             </button>
@@ -1472,7 +1596,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           <button
             type="button"
             onClick={onSignOut}
-            className="w-full min-h-[42px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/30 text-xs font-semibold inline-flex items-center justify-center gap-2"
+            className="w-full min-h-[42px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/30 text-xs font-semibold inline-flex items-center justify-center gap-2"
           >
             <LogOut className="w-4 h-4" />
             <span>{lang === "bn" ? "সাইন আউট" : "Sign Out"}</span>
@@ -1482,8 +1606,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 bg-white/92 dark:bg-[#0F172A]/90 backdrop-blur-md border-b border-[#D5DFEC] dark:border-[#24334F] shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 no-print">
+        {/* Mobile Top Bar (Frosted Glass) */}
+        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg stm-btn-primary text-white flex items-center justify-center shrink-0">
               <Shield className="w-4 h-4" />
@@ -1601,6 +1725,17 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <span>{lang === "bn" ? "রিফ্রেশ" : "Refresh"}</span>
               </button>
 
+              <VoiceAlertToggleButton compact lang={lang} onToast={onToast} />
+
+              <button
+                type="button"
+                onClick={() => setMonthlyReportOpen(true)}
+                className="min-h-[42px] px-3.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>{lang === "bn" ? "মাসিক ক্লোজিং" : "Monthly P&L"}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setCalcOpen(true)}
@@ -1609,6 +1744,32 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <Calculator className="w-3.5 h-3.5 text-emerald-600 dark:text-[#34D399]" />
                 <span>{lang === "bn" ? "বেতন ক্যালকুলেটর" : "Calculator"}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setPinSettingsOpen(true)}
+                title={lang === "bn" ? "অ্যাডমিন PIN লক সেটিংস" : "Admin PIN Lock Settings"}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                  pinEnabled
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#34D399]"
+                    : "border-[#D5DFEC] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>{pinEnabled ? (lang === "bn" ? "PIN চালু" : "PIN On") : (lang === "bn" ? "PIN লক" : "PIN Lock")}</span>
+              </button>
+
+              {pinEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setPinLocked(true)}
+                  title={lang === "bn" ? "এখনই ড্যাশবোর্ড লক করুন" : "Lock Admin Dashboard Now"}
+                  className="min-h-[42px] px-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{lang === "bn" ? "লক" : "Lock"}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -2204,99 +2365,130 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               })()}
 
               {filteredStaff.length === 0 ? (
-                <p className="py-12 text-center text-xs text-slate-500">
-                  {lang === "bn" ? "কোনো কর্মচারী পাওয়া যায়নি।" : "No matching employees found."}
-                </p>
+                <EmptyStateCard
+                  icon={<Users className="w-6 h-6" />}
+                  title={lang === "bn" ? "কোনো কর্মচারী পাওয়া যায়নি" : "No matching employees found"}
+                  subtitle={
+                    lang === "bn"
+                      ? "সার্চ পরিবর্তন করুন অথবা নতুন কর্মচারী যোগ করুন।"
+                      : "Try clearing your search or add a new employee."
+                  }
+                  actionLabel={lang === "bn" ? "কর্মচারী যোগ" : "Add Employee"}
+                  onAction={openAddEmployeeModal}
+                />
               ) : (
-                <div className="divide-y divide-slate-200 dark:divide-[#24334F]">
+                <div className="divide-y divide-slate-200 dark:divide-[#22304D]">
                   {filteredStaff.map((emp) => {
                     const st = statsByEmployee[emp.id];
                     const todayEmp = todayStatsByEmp[emp.id] ?? { minutes: 0, sessions: 0, hasLive: false, lateMins: 0 };
+                    const avatarStatus = todayEmp.hasLive
+                      ? "live"
+                      : !isNeuralFaceDescriptor(emp.faceDescriptor) || todayEmp.lateMins > 0
+                        ? "warning"
+                        : "offline";
+                    const menuOpen = openActionMenuId === emp.id;
                     return (
                       <div key={emp.id} className="py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-mono-tabular font-bold text-slate-500">{emp.employeeCode}</span>
-                            <span className="text-base font-bold">{emp.name}</span>
-                            <span className="text-xs font-mono-tabular text-slate-500">@{emp.userId}</span>
-                            <span aria-hidden="true" className="text-slate-400">·</span>
-                            <span className="text-xs font-semibold text-emerald-600 dark:text-[#34D399]">{emp.position}</span>
-                            <span aria-hidden="true" className="text-slate-400">·</span>
-                            <span className={`text-xs font-semibold ${emp.status === "ACTIVE" ? "text-emerald-600 dark:text-[#34D399]" : "text-rose-500"}`}>
-                              {emp.status}
-                            </span>
-                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-bold ${
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <EmployeeAvatar
+                            name={emp.name}
+                            seed={emp.id}
+                            size="lg"
+                            status={avatarStatus}
+                            title={
                               todayEmp.hasLive
-                                ? "bg-emerald-600/20 text-emerald-700 dark:text-[#34D399]"
-                                : todayEmp.minutes > 0
-                                  ? "bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
-                                  : "bg-slate-100 dark:bg-slate-800 text-slate-500"
-                            }`}>
-                              {lang === "bn" ? "আজকের কাজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
-                              {todayEmp.hasLive ? (lang === "bn" ? " (চলছে)" : " (LIVE)") : ""}
-                            </span>
-                          </div>
-
-                          <div className="text-xs text-slate-500 font-mono-tabular flex flex-wrap gap-x-3 gap-y-1">
-                            <span>{emp.shiftName} ({emp.shiftStart}–{emp.shiftEnd})</span>
-                            <span>{emp.salaryType}</span>
-                            {emp.salaryType === "MONTHLY" && (
-                              <span>{lang === "bn" ? "মাসিক:" : "Monthly:"} {formatCurrencyBDT(emp.monthlySalaryBdt, nf, 0)}</span>
-                            )}
-                            {emp.salaryType === "DAILY" && (
-                              <span>{lang === "bn" ? "দৈনিক:" : "Daily:"} {formatCurrencyBDT(emp.dailySalaryBdt, nf, 0)}</span>
-                            )}
-                            <span>{lang === "bn" ? "ঘণ্টা:" : "Hourly:"} {formatCurrencyBDT(emp.hourlyRateBdt, nf, 0)}/hr</span>
-                            <span>{lang === "bn" ? "মোট:" : "Total:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
-                            <span>{lang === "bn" ? "সাপ্তাহিক ছুটি:" : "Off:"} {weekdays[emp.weeklyHoliday ?? 5]}</span>
-                            <span
-                              className={`inline-flex items-center gap-1 font-semibold ${
-                                isNeuralFaceDescriptor(emp.faceDescriptor)
-                                  ? "text-emerald-600 dark:text-teal-300"
-                                  : isLegacyFaceDescriptor(emp.faceDescriptor)
-                                    ? "text-amber-600 dark:text-amber-300"
-                                    : "text-sky-600 dark:text-sky-300"
-                              }`}
-                            >
-                              <ScanFace className="w-3.5 h-3.5" />
-                              {isNeuralFaceDescriptor(emp.faceDescriptor)
                                 ? lang === "bn"
-                                  ? `AI ফেস নিবন্ধিত${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
-                                  : `AI Face Ready${emp.faceEnrolledAt ? ` (${formatDateDhaka(getDhakaDateParts(emp.faceEnrolledAt).dateStr, lang, nf)})` : ""}`
-                                : isLegacyFaceDescriptor(emp.faceDescriptor)
+                                  ? "দোকানে ডিউটিতে আছেন"
+                                  : "On active shift"
+                                : !isNeuralFaceDescriptor(emp.faceDescriptor)
                                   ? lang === "bn"
-                                    ? "পুরনো ফেস — AI আপগ্রেড বাকি"
-                                    : "Legacy Face — Upgrade Needed"
+                                    ? "AI ফেস এনরোল বাকি"
+                                    : "AI face enrollment pending"
                                   : lang === "bn"
-                                    ? "ফেস এনরোল বাকি"
-                                    : "Face Pending"}
-                            </span>
-                          </div>
+                                    ? "অফলাইন"
+                                    : "Offline"
+                            }
+                          />
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-base font-bold">{emp.name}</span>
+                              <span className="text-xs font-mono-tabular text-slate-500">{emp.employeeCode}</span>
+                              <span aria-hidden="true" className="text-slate-400">·</span>
+                              <span className="text-xs font-semibold text-emerald-600 dark:text-[#34D399]">{emp.position}</span>
+                              <span aria-hidden="true" className="text-slate-400">·</span>
+                              <span className={`text-xs font-mono-tabular font-bold ${
+                                todayEmp.hasLive
+                                  ? "text-emerald-600 dark:text-[#34D399]"
+                                  : todayEmp.minutes > 0
+                                    ? "text-slate-700 dark:text-slate-200"
+                                    : "text-slate-500"
+                              }`}>
+                                {lang === "bn" ? "আজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
+                                {todayEmp.hasLive ? (lang === "bn" ? " (চলছে)" : " (LIVE)") : ""}
+                              </span>
+                            </div>
 
-                          <div className="text-xs font-mono-tabular flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
-                            <span className="text-emerald-600 dark:text-[#34D399] font-bold">
-                              {lang === "bn" ? "ওয়ালেট:" : "Net Wallet:"} {formatCurrencyBDT(st?.netWalletBalanceBdt ?? 0, nf, 0)}
-                            </span>
-                            <span className="text-slate-500">
-                              {lang === "bn" ? "আয়:" : "Earned:"} {formatCurrencyBDT(st?.earnedWagesBdt ?? 0, nf, 0)}
-                            </span>
-                            <span className="text-amber-500">
-                              {lang === "bn" ? "অগ্রিম:" : "Advance:"} {formatCurrencyBDT(st?.advanceSalaryBdt ?? 0, nf, 0)}
-                            </span>
-                            <span className="text-rose-500">
-                              {lang === "bn" ? "জরিমানা:" : "Fines:"} -{formatCurrencyBDT(st?.finesBdt ?? 0, nf, 0)}
-                            </span>
-                            <span>
-                              {lang === "bn" ? "পরিশোধ:" : "Paid:"} {formatCurrencyBDT(st?.paidSalaryBdt ?? 0, nf, 0)}
-                            </span>
+                            <div className="text-xs text-slate-500 font-mono-tabular flex flex-wrap gap-x-3 gap-y-1">
+                              <span>@{emp.userId}</span>
+                              <span>{emp.shiftName} ({emp.shiftStart}–{emp.shiftEnd})</span>
+                              <span>{emp.salaryType}</span>
+                              {emp.salaryType === "MONTHLY" && (
+                                <span>{lang === "bn" ? "মাসিক:" : "Monthly:"} {formatCurrencyBDT(emp.monthlySalaryBdt, nf, 0)}</span>
+                              )}
+                              {emp.salaryType === "DAILY" && (
+                                <span>{lang === "bn" ? "দৈনিক:" : "Daily:"} {formatCurrencyBDT(emp.dailySalaryBdt, nf, 0)}</span>
+                              )}
+                              <span>{lang === "bn" ? "মোট:" : "Total:"} {formatDurationCompact(st?.totalMinutes ?? 0, lang, nf)}</span>
+                              <span
+                                className={`inline-flex items-center gap-1 font-semibold ${
+                                  isNeuralFaceDescriptor(emp.faceDescriptor)
+                                    ? "text-emerald-600 dark:text-teal-300"
+                                    : isLegacyFaceDescriptor(emp.faceDescriptor)
+                                      ? "text-amber-600 dark:text-amber-300"
+                                      : "text-sky-600 dark:text-sky-300"
+                                }`}
+                              >
+                                <ScanFace className="w-3.5 h-3.5" />
+                                {isNeuralFaceDescriptor(emp.faceDescriptor)
+                                  ? lang === "bn"
+                                    ? "AI ফেস রেডি"
+                                    : "AI Face Ready"
+                                  : isLegacyFaceDescriptor(emp.faceDescriptor)
+                                    ? lang === "bn"
+                                      ? "AI আপগ্রেড বাকি"
+                                      : "Upgrade Needed"
+                                    : lang === "bn"
+                                      ? "ফেস এনরোল বাকি"
+                                      : "Face Pending"}
+                              </span>
+                            </div>
+
+                            <div className="text-xs font-mono-tabular flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
+                              <span className="text-emerald-600 dark:text-[#34D399] font-extrabold">
+                                {lang === "bn" ? "ওয়ালেট:" : "Net Wallet:"} {formatCurrencyBDT(st?.netWalletBalanceBdt ?? 0, nf, 0)}
+                              </span>
+                              <span className="text-slate-500">
+                                {lang === "bn" ? "আয়:" : "Earned:"} {formatCurrencyBDT(st?.earnedWagesBdt ?? 0, nf, 0)}
+                              </span>
+                              <span className="text-amber-500">
+                                {lang === "bn" ? "অগ্রিম:" : "Advance:"} {formatCurrencyBDT(st?.advanceSalaryBdt ?? 0, nf, 0)}
+                              </span>
+                              <span className="text-rose-500">
+                                {lang === "bn" ? "জরিমানা:" : "Fines:"} -{formatCurrencyBDT(st?.finesBdt ?? 0, nf, 0)}
+                              </span>
+                              <span>
+                                {lang === "bn" ? "পরিশোধ:" : "Paid:"} {formatCurrencyBDT(st?.paidSalaryBdt ?? 0, nf, 0)}
+                              </span>
+                            </div>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {/* Clean Primary Actions + Collapsible Secondary Menu */}
+                        <div className="flex items-center gap-2 shrink-0 relative pl-14 xl:pl-0">
                           <button
                             type="button"
                             onClick={() => openWalletAction(emp, "SALARY_PAYOUT")}
-                            className="min-h-[38px] px-3 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
+                            className="min-h-[40px] px-3.5 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                           >
                             <Wallet className="w-3.5 h-3.5" />
                             <span>{lang === "bn" ? "বেতন দিন" : "Pay Salary"}</span>
@@ -2304,124 +2496,178 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => openWalletAction(emp, "ADVANCE_SALARY")}
-                            className="min-h-[38px] px-3 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold inline-flex items-center gap-1.5"
+                            onClick={() => setSalarySlipEmp(emp)}
+                            className="min-h-[40px] px-3.5 rounded-xl border border-sky-500/40 text-sky-600 dark:text-sky-300 hover:bg-sky-500/10 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                           >
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>{lang === "bn" ? "অগ্রিম" : "Advance"}</span>
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>{lang === "bn" ? "স্যালারি স্লিপ" : "Salary Slip"}</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => openWalletAction(emp, "FINE_CUT")}
-                            className="min-h-[38px] px-3 rounded-xl border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 text-xs font-bold inline-flex items-center gap-1.5"
-                          >
-                            <MinusCircle className="w-3.5 h-3.5" />
-                            <span>{lang === "bn" ? "কর্তন" : "Cut / Fine"}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openWalletAction(emp, "BONUS")}
-                            className="min-h-[38px] px-3 rounded-xl border border-emerald-600/40 text-emerald-600 dark:text-[#34D399] hover:bg-emerald-600/10 text-xs font-semibold inline-flex items-center gap-1.5"
-                          >
-                            <PlusCircle className="w-3.5 h-3.5" />
-                            <span>{lang === "bn" ? "বোনাস" : "Bonus"}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setReportEmp(emp)}
-                            className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{lang === "bn" ? "রিপোর্ট" : "Dossier"}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openEditEmployeeModal(emp)}
-                            className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
-                          >
-                            <UserCog className="w-3.5 h-3.5" />
-                            <span>{lang === "bn" ? "এডিট" : "Edit"}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              setFaceScanTarget({ emp, mode: "ADMIN_ENROLL" })
-                            }
-                            className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>
-                              {isNeuralFaceDescriptor(emp.faceDescriptor)
-                                ? lang === "bn"
-                                  ? "পুনরায় ফেস স্ক্যান"
-                                  : "Re-Scan Face"
-                                : lang === "bn"
-                                  ? "AI ফেস স্ক্যান"
-                                  : "Scan Face (AI)"}
-                            </span>
-                          </button>
-
-                          {isNeuralFaceDescriptor(emp.faceDescriptor) && (
+                          <div className="relative">
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                setFaceScanTarget({ emp, mode: "ADMIN_VERIFY" })
-                              }
-                              className="min-h-[38px] px-3 rounded-xl border border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 text-xs font-semibold inline-flex items-center gap-1.5"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenActionMenuId((prev) => (prev === emp.id ? null : emp.id));
+                              }}
+                              aria-label={lang === "bn" ? "আরও অপশন" : "More actions"}
+                              className="min-h-[40px] px-3 rounded-xl border border-[#DDE4F0] dark:border-[#22304D] hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                             >
-                              <ScanFace className="w-3.5 h-3.5" />
-                              <span>{lang === "bn" ? "ফেস টেস্ট" : "Test Face"}</span>
+                              <MoreHorizontal className="w-4 h-4" />
+                              <span className="hidden sm:inline">{lang === "bn" ? "আরও" : "More"}</span>
                             </button>
-                          )}
 
-                          {isValidFaceDescriptor(emp.faceDescriptor) && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleResetEmployeeFace(emp)}
-                              className="min-h-[38px] px-3 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>{lang === "bn" ? "ফেস রিসেট" : "Reset Face"}</span>
-                            </button>
-                          )}
-
-                          {removingEmpId === emp.id ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleDeleteEmployee(emp)}
-                                className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                            {menuOpen && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-0 mt-2 w-56 z-30 rounded-2xl border border-[#DDE4F0] dark:border-[#22304D] bg-white dark:bg-[#111A2E] shadow-xl p-1.5 space-y-0.5 animate-stm-modal"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>{lang === "bn" ? "নিশ্চিত ছাঁটাই" : "Confirm Remove"}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setRemovingEmpId(null)}
-                                className="min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-slate-500"
-                              >
-                                {lang === "bn" ? "না" : "Cancel"}
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setRemovingEmpId(emp.id)}
-                              className="min-h-[38px] px-3 rounded-xl border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1.5"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>{lang === "bn" ? "রিমুভ / ছাঁটাই" : "Remove"}</span>
-                            </button>
-                          )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    openWalletAction(emp, "ADVANCE_SALARY");
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-500/10 text-amber-600 dark:text-amber-300 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <Clock className="w-4 h-4" />
+                                  <span>{lang === "bn" ? "অগ্রিম বেতন" : "Advance Salary"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    openWalletAction(emp, "FINE_CUT");
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <MinusCircle className="w-4 h-4" />
+                                  <span>{lang === "bn" ? "কর্তন / জরিমানা" : "Cut / Fine"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    openWalletAction(emp, "BONUS");
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-emerald-500/10 text-emerald-600 dark:text-[#34D399] text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <PlusCircle className="w-4 h-4" />
+                                  <span>{lang === "bn" ? "বোনাস দিন" : "Add Bonus"}</span>
+                                </button>
+
+                                <div className="my-1 border-t border-[#DDE4F0] dark:border-[#22304D]" />
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    setReportEmp(emp);
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <FileText className="w-4 h-4" />
+                                  <span>{lang === "bn" ? "সম্পূর্ণ রিপোর্ট ও ক্যালেন্ডার" : "Dossier & Calendar"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    openEditEmployeeModal(emp);
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <UserCog className="w-4 h-4" />
+                                  <span>{lang === "bn" ? "প্রোফাইল এডিট" : "Edit Employee"}</span>
+                                </button>
+
+                                <div className="my-1 border-t border-[#DDE4F0] dark:border-[#22304D]" />
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    setFaceScanTarget({ emp, mode: "ADMIN_ENROLL" });
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-blue-500/10 text-blue-600 dark:text-sky-300 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                >
+                                  <Camera className="w-4 h-4" />
+                                  <span>
+                                    {isNeuralFaceDescriptor(emp.faceDescriptor)
+                                      ? lang === "bn"
+                                        ? "পুনরায় AI ফেস স্ক্যান"
+                                        : "Re-Scan Face (AI)"
+                                      : lang === "bn"
+                                        ? "AI ফেস স্ক্যান করুন"
+                                        : "Scan Face (AI)"}
+                                  </span>
+                                </button>
+                                {isNeuralFaceDescriptor(emp.faceDescriptor) && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpenActionMenuId(null);
+                                      setFaceScanTarget({ emp, mode: "ADMIN_VERIFY" });
+                                    }}
+                                    className="w-full px-3 py-2.5 rounded-xl hover:bg-teal-500/10 text-teal-700 dark:text-teal-300 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                  >
+                                    <ScanFace className="w-4 h-4" />
+                                    <span>{lang === "bn" ? "ফেস ম্যাচ টেস্ট" : "Test Face Match"}</span>
+                                  </button>
+                                )}
+                                {isValidFaceDescriptor(emp.faceDescriptor) && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setOpenActionMenuId(null);
+                                      void handleResetEmployeeFace(emp);
+                                    }}
+                                    className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-500/10 text-amber-600 dark:text-amber-300 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                  >
+                                    <RotateCcw className="w-4 h-4" />
+                                    <span>{lang === "bn" ? "ফেস রিসেট করুন" : "Reset Face Data"}</span>
+                                  </button>
+                                )}
+
+                                <div className="my-1 border-t border-[#DDE4F0] dark:border-[#22304D]" />
+
+                                {removingEmpId === emp.id ? (
+                                  <div className="flex items-center gap-1 p-1">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenActionMenuId(null);
+                                        void handleDeleteEmployee(emp);
+                                      }}
+                                      className="flex-1 min-h-[34px] px-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                                    >
+                                      {lang === "bn" ? "নিশ্চিত ছাঁটাই" : "Confirm"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setRemovingEmpId(null)}
+                                      className="min-h-[34px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs"
+                                    >
+                                      {lang === "bn" ? "না" : "No"}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRemovingEmpId(emp.id)}
+                                    className="w-full px-3 py-2.5 rounded-xl hover:bg-rose-500/10 text-rose-500 text-xs font-semibold flex items-center gap-2.5 text-left"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                    <span>{lang === "bn" ? "রিমুভ / ছাঁটাই" : "Remove Employee"}</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -2461,6 +2707,14 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={() => setMonthlyReportOpen(true)}
+                    className="min-h-[40px] px-3.5 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    <span>{lang === "bn" ? "মাসিক ক্লোজিং রিপোর্ট" : "Monthly Closing P&L"}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleExportReportCsv()}
@@ -3590,7 +3844,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               </form>
 
               <div className="space-y-5">
-                <div className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-6 space-y-4">
+                <div className="rounded-2xl stm-card p-6">
+                  <ColorPalettePicker lang={lang} onToast={onToast} />
+                </div>
+
+                <div className="rounded-2xl stm-card p-6 space-y-4">
                   <h2 className="text-base font-bold">{lang === "bn" ? "ব্যাকআপ ও পুনরুদ্ধার" : "Shop Backup & Recovery"}</h2>
                   <p className="text-xs text-slate-500">
                     {lang === "bn"
@@ -3621,14 +3879,29 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <input type="file" accept="application/json" onChange={handleRestoreJsonFile} className="hidden" />
                   </label>
                 </div>
+
+                <AutoBackupAndAndroidCard
+                  shopId={shop.id}
+                  lang={lang}
+                  nf={nf}
+                  busy={busy}
+                  onExportBackupData={async () =>
+                    (await exportShopBackupApi(token)) as Record<string, unknown>
+                  }
+                  onRestoreBackupData={async (payload) => {
+                    await restoreShopBackupApi(token, payload);
+                    await onRefresh();
+                  }}
+                  onToast={onToast}
+                />
               </div>
             </div>
           )}
         </main>
       </div>
 
-      {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md border-t border-[#D5DFEC] dark:border-[#24334F] shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)] grid grid-cols-6 items-center px-1 no-print">
+      {/* Mobile Bottom Nav (Frosted Glass) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 stm-glass-header border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.4)] grid grid-cols-6 items-center px-1 no-print">
         {navItems.map(({ key, label, Icon }) => {
           const active = tab === key;
           return (
@@ -3636,9 +3909,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
+              className={`min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
                 active
-                  ? "text-emerald-700 dark:text-teal-300 bg-emerald-500/10 dark:bg-teal-500/12 font-bold"
+                  ? "text-[var(--stm-accent)] bg-[var(--stm-accent-soft)] font-bold"
                   : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               }`}
             >
@@ -4043,6 +4316,23 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               </div>
             )}
 
+            {wType !== "FINE_CUT" && wMethod !== "CASH" && (
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">
+                  {lang === "bn"
+                    ? `${wMethod} ট্রানজেকশন আইডি / TxID (ঐচ্ছিক)`
+                    : `${wMethod} Transaction ID / TxID (Optional)`}
+                </label>
+                <input
+                  type="text"
+                  value={wTxId}
+                  onChange={(e) => setWTxId(e.target.value)}
+                  placeholder={lang === "bn" ? "যেমন: BGD9X2K4LM" : "e.g. BGD9X2K4LM"}
+                  className="w-full h-11 px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 dark:bg-[#0B1120] text-xs font-mono-tabular uppercase"
+                />
+              </div>
+            )}
+
             <div>
               <label className="block text-xs text-slate-500 mb-1">
                 {wType === "FINE_CUT" ? (lang === "bn" ? "বিস্তারিত কারণ (বাধ্যতামূলক) *" : "Detailed Reason (Required) *") : (lang === "bn" ? "নোট / বিবরণ" : "Note / Details")}
@@ -4255,6 +4545,20 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     </div>
                   </div>
 
+                  {/* Visual Monthly Attendance Heatmap inside Dossier */}
+                  <AttendanceHeatmapCalendar
+                    attendanceLogs={empLogs}
+                    weeklyHoliday={reportEmp.weeklyHoliday ?? 5}
+                    nowMs={nowMs}
+                    lang={lang}
+                    nf={nf}
+                    title={
+                      lang === "bn"
+                        ? `${reportEmp.name}-এর মাসিক উপস্থিতি ক্যালেন্ডার`
+                        : `${reportEmp.name}'s Monthly Heatmap`
+                    }
+                  />
+
                   <div>
                     <h4 className="text-xs font-bold text-slate-500 mb-2">
                       {lang === "bn" ? "বেতন, অগ্রিম ও জরিমানা লেনদেন" : "Financial Transactions"} ({empTxs.length})
@@ -4356,6 +4660,60 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           onClose={() => setFaceScanTarget(null)}
         />
       )}
+
+      {salarySlipEmp && (
+        <SalarySlipModal
+          open={Boolean(salarySlipEmp)}
+          onClose={() => setSalarySlipEmp(null)}
+          lang={lang}
+          nf={nf}
+          shop={shop}
+          employee={salarySlipEmp}
+          stats={statsByEmployee[salarySlipEmp.id]}
+          attendanceLogs={snapshot.attendanceLogs.filter((l) => l.employeeId === salarySlipEmp.id)}
+          walletTransactions={snapshot.walletTransactions.filter((tx) => tx.employeeId === salarySlipEmp.id)}
+          onToast={onToast}
+        />
+      )}
+
+      <AdminPinSettingsModal
+        open={pinSettingsOpen}
+        shopId={shop.id}
+        lang={lang}
+        onUpdated={(enabled) => {
+          setPinEnabled(enabled);
+          if (!enabled) setPinLocked(false);
+        }}
+        onClose={() => setPinSettingsOpen(false)}
+        onToast={onToast}
+      />
+
+      {pinLocked && (
+        <AdminPinOverlay
+          shopId={shop.id}
+          shopName={shop.name}
+          lang={lang}
+          onUnlock={() => setPinLocked(false)}
+          onForgotReset={() => {
+            setPinLocked(false);
+            onSignOut();
+          }}
+        />
+      )}
+
+      <MonthlyPayrollReportModal
+        open={monthlyReportOpen}
+        onClose={() => setMonthlyReportOpen(false)}
+        lang={lang}
+        nf={nf}
+        nowMs={nowMs}
+        shop={shop}
+        employees={employees}
+        attendanceLogs={attendanceLogs}
+        walletTransactions={walletTransactions}
+        statsByEmployee={statsByEmployee}
+        onToast={onToast}
+      />
     </div>
   );
 };

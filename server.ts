@@ -2640,6 +2640,24 @@ Rules:
     });
   });
 
+  app.get("/api/app-version", (_req, res) => {
+    const apkPath = getApkPath();
+    const apkExists = Boolean(apkPath && fs.existsSync(apkPath));
+    const apkSizeBytes = apkExists && apkPath ? fs.statSync(apkPath).size : 0;
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      version: "3.0.0",
+      buildCode: 300,
+      releaseNotesBn:
+        "নতুন আপডেট: ১-ক্লিক স্যালারি স্লিপ (PDF/WhatsApp), র‍্যান্ডম লাইভ ফেস চেক, অ্যাডমিন PIN লক ও দ্রুতগতির বুট।",
+      releaseNotesEn:
+        "New update: 1-click salary slip (PDF/WhatsApp), random live face liveness, Admin PIN lock & faster boot.",
+      apkAvailable: apkExists && apkSizeBytes > 0,
+      apkSizeBytes,
+      apkUrl: "/api/android-project/apk",
+    });
+  });
+
   app.get("/api/android-project/apk", (_req, res) => {
     const apkPath = getApkPath();
     if (!apkPath) {

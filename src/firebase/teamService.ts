@@ -28,6 +28,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreUnavailableError,
 } from "./firebase";
 
 export type TeamRole = "ADMIN" | "MANAGER" | "EMPLOYEE";
@@ -999,6 +1000,14 @@ export async function writeAdminAuditLog(entry: {
 
 // ---------- Live Scoped Subscriptions ----------
 
+const handleListenerErr = (err: unknown, path: string) => {
+  if (isFirestoreUnavailableError(err)) {
+    console.warn(`Firestore stream temporarily unavailable (${path})`);
+    return;
+  }
+  handleFirestoreError(err, OperationType.LIST, path);
+};
+
 export function subscribeAdminEmployees(onData: (rows: CloudEmployee[]) => void): () => void {
   const path = "employees";
   const q = query(collection(db, path), limit(100));
@@ -1009,7 +1018,7 @@ export function subscribeAdminEmployees(onData: (rows: CloudEmployee[]) => void)
       list.sort((a, b) => a.displayName.localeCompare(b.displayName));
       onData(list);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 }
 
@@ -1019,7 +1028,7 @@ export function subscribeInvites(onData: (rows: StaffInvite[]) => void): () => v
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as StaffInvite)),
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 }
 
@@ -1039,7 +1048,7 @@ export function subscribeSessions(
       rows.sort((a, b) => b.checkInMs - a.checkInMs);
       onData(rows);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 }
 
@@ -1059,7 +1068,7 @@ export function subscribeStaffRequests(
       rows.sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
       onData(rows);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 }
 
@@ -1074,7 +1083,7 @@ export function subscribeAlerts(
     return onSnapshot(
       q,
       (snap) => onData(snap.docs.map((d) => d.data() as CloudAlertBroadcast)),
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      (err) => handleListenerErr(err, path)
     );
   }
 
@@ -1093,7 +1102,7 @@ export function subscribeAlerts(
       incomingRows = snap.docs.map((d) => d.data() as CloudAlertBroadcast);
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
   const unsub2 = onSnapshot(
     query(collection(db, path), where("senderUid", "==", uid), limit(25)),
@@ -1101,7 +1110,7 @@ export function subscribeAlerts(
       sentRows = snap.docs.map((d) => d.data() as CloudAlertBroadcast);
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 
   return () => {
@@ -1116,6 +1125,6 @@ export function subscribeAdminAuditLogs(onData: (rows: AdminAuditEntry[]) => voi
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as AdminAuditEntry)),
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenerErr(err, path)
   );
 }

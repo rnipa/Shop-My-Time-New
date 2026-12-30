@@ -3,7 +3,10 @@ import { registerSW } from "virtual:pwa-register";
 import App from "./App.tsx";
 import { ApkAuthBridge } from "./components/ApkAuthBridge.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { applyColorPalette, getStoredColorPalette } from "./utils/themePalette.ts";
 import "./index.css";
+
+applyColorPalette(getStoredColorPalette());
 
 const bridge = (
   window as unknown as {

@@ -427,7 +427,18 @@ interface NativeAndroidBridge {
   ) => boolean;
   updateDutyForegroundStatus?: (statusText: string) => void;
   stopDutyForegroundService?: () => void;
+  recordFaceVerified?: (timestampMs: number) => void;
+  getLastFaceVerifiedMs?: () => number;
   consumePendingNativeEventsJson?: () => string;
+}
+
+export function notifyNativeFaceVerified(timestampMs = Date.now()): void {
+  const bridge = getAndroidBridge();
+  try {
+    bridge?.recordFaceVerified?.(timestampMs);
+  } catch {
+    // ignore
+  }
 }
 
 export interface NativeBackgroundGpsEvent {

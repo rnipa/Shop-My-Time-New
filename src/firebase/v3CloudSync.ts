@@ -21,6 +21,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreUnavailableError,
 } from "./firebase";
 import { localShopEngine } from "../services/localShopEngine";
 import {
@@ -846,6 +847,11 @@ export function subscribeV3ShopCloud(params: {
 
   const handleErr = (path: string) => (err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
+    if (isFirestoreUnavailableError(err)) {
+      console.warn(`Firestore v3 stream unavailable (${path}):`, msg);
+      params.onSyncError?.(msg);
+      return;
+    }
     try {
       handleFirestoreError(err, OperationType.LIST, path);
     } catch {

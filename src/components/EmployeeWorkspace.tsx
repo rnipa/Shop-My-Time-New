@@ -71,6 +71,7 @@ import {
   getDismissedRequestIds,
   getNativeBackgroundStatus,
   getSystemNotificationPermission,
+  notifyNativeFaceVerified,
   requestNativeBackgroundSetup,
   requestSystemNotificationPermission,
   syncDutyForegroundService,
@@ -84,6 +85,16 @@ import {
 import { AnimatedWorkTimer } from "./AnimatedWorkTimer";
 import { KamlaWorkerScene } from "./KamlaWorkerScene";
 import { LiveFaceVerifyModal } from "./LiveFaceVerifyModal";
+import { SalarySlipModal } from "./SalarySlipModal";
+import {
+  AttendanceHeatmapCalendar,
+  ColorPalettePicker,
+  EmployeeAvatar,
+  EmptyStateCard,
+  SlideToClockButton,
+} from "./UiEnhancements";
+import { VoiceAlertToggleButton } from "./AutoBackupAndAndroidCard";
+import { triggerVoiceAlert } from "../utils/voiceAlerts";
 import {
   checkClockIntegrity,
   isNativeLocationEnabled,
@@ -152,6 +163,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const [confirmCloseShop, setConfirmCloseShop] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [salarySlipOpen, setSalarySlipOpen] = useState(false);
   const { unreadCount } = useAlertCenterState();
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<string[]>(() =>
     getDismissedNoticeIds(currentUser.id)
@@ -307,13 +319,43 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
     const scheduleRetry = () => {
       if (!active || retryTimer !== null) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       retryTimer = window.setTimeout(() => {
         retryTimer = null;
-        if (active) setCloudRetryTick((t) => t + 1);
-      }, 5000);
+        if (active && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+          setCloudRetryTick((t) => t + 1);
+        }
+      }, 15000);
     };
 
+    const handleOnline = () => {
+      if (!active) return;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      setCloudRetryTick((t) => t + 1);
+    };
+
+    const handleOffline = () => {
+      if (!active) return;
+      unsubCloud?.();
+      unsubCloud = null;
+      setCloudSyncStatus("ERROR");
+      setCloudSyncError("Offline mode — waiting for internet");
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     const startSync = async () => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        if (active) {
+          setCloudSyncStatus("ERROR");
+          setCloudSyncError("Offline mode — waiting for internet");
+        }
+        return;
+      }
       try {
         setCloudSyncStatus("SYNCING");
         await pushEmployeeActionToCloud(firebaseUser, snapshotRef.current, tracker);
@@ -355,6 +397,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
     return () => {
       active = false;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       unsubCloud?.();
     };
@@ -1631,6 +1675,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           requireInteraction: true,
           force: true,
         });
+        triggerVoiceAlert(
+          "urgent",
+          lang === "bn"
+            ? "সতর্কতা! তিন ঘণ্টা পূর্ণ হয়েছে। দয়া করে এখনই ফেস ভেরিফিকেশন সম্পন্ন করুন!"
+            : "Alert! Three hours reached. Please verify your face now!",
+          lang
+        );
       }
     }
   }, [
@@ -1955,6 +2006,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         lastValidGpsAtRef.current = ts;
         lastActivityAtRef.current = ts;
         setLastActivityAtMs(ts);
+        notifyNativeFaceVerified(ts);
         presenceChallengeRef.current = null;
         setPresenceChallenge(null);
         lastFaceRemindAtRef.current = 0;
@@ -2005,6 +2057,17 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         severity: res.isCheckedIn ? "success" : "info",
         force: true,
       });
+      triggerVoiceAlert(
+        res.isCheckedIn ? "checkin" : "checkout",
+        res.isCheckedIn
+          ? lang === "bn"
+            ? "ডিউটি শুরু হয়েছে। শুভ কাজ!"
+            : "Shift started. Checked in."
+          : lang === "bn"
+            ? "ডিউটি শেষ হয়েছে। চেক আউট সম্পন্ন।"
+            : "Shift ended. Checked out.",
+        lang
+      );
       await onRefresh();
       void syncToCloudNow().catch(() => undefined);
     } catch (err) {
@@ -2097,21 +2160,44 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
   return (
     <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col">
-      {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 bg-white/90 dark:bg-[#0F172A]/88 backdrop-blur-md border-b border-[#D5DFEC] dark:border-[#24334F] shadow-sm shadow-slate-900/5 flex items-center justify-between gap-4 no-print">
+      {/* Compact Sticky Frosted Glass Top Bar */}
+      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl stm-btn-primary text-white flex items-center justify-center shrink-0">
-            <UserCheck className="w-5 h-5" />
-          </div>
+          <EmployeeAvatar
+            name={currentUser.name}
+            seed={currentUser.id}
+            size="sm"
+            status={
+              activeSession
+                ? presenceChallenge
+                  ? "warning"
+                  : "live"
+                : "offline"
+            }
+            title={
+              activeSession
+                ? presenceChallenge
+                  ? lang === "bn"
+                    ? "ফেস ভেরিফিকেশন বাকি"
+                    : "Verification pending"
+                  : lang === "bn"
+                    ? "ডিউটি চলছে"
+                    : "On active shift"
+                : lang === "bn"
+                  ? "অফলাইন"
+                  : "Off shift"
+            }
+          />
           <div className="min-w-0">
             <div className="text-sm font-extrabold tracking-tight truncate">{shop.name}</div>
             <div className="text-[11px] text-slate-500 dark:text-slate-300/90 truncate font-mono-tabular">
-              {currentUser.employeeCode} · {currentUser.name} · {currentUser.position}
+              {currentUser.employeeCode} · {currentUser.name}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <VoiceAlertToggleButton compact lang={lang} onToast={onToast} />
           <NotificationBellButton
             unreadCount={unreadCount}
             nf={nf}
@@ -2199,7 +2285,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6 pb-20">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6 pb-28 lg:pb-12">
         {/* URGENT ANTI-CHEAT / 3H INACTIVITY FREEZE ALERTS (ONLY WHEN ACTIVE SHIFT IS FROZEN) */}
         {gpsLostAlert && activeSession && (
           <section className="rounded-2xl border-2 border-rose-500 bg-rose-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2507,16 +2593,20 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 <Wallet className="w-4 h-4" />
                 <span>{lang === "bn" ? "বর্তমান নিট ওয়ালেট ব্যালেন্স" : "Current Net Wallet Balance"}</span>
               </div>
-              <div className="text-4xl font-extrabold font-mono-tabular text-emerald-700 dark:text-[#34D399] mt-2">
+              <div className="text-4xl sm:text-5xl font-extrabold font-mono-tabular tracking-tight text-emerald-700 dark:text-[#34D399] mt-2">
                 {formatCurrencyBDT(stats?.netWalletBalanceBdt ?? 0, nf, 0)}
               </div>
-              <div className="text-xs text-slate-500 mt-1 font-mono-tabular">
-                {currentUser.salaryType} · {lang === "bn" ? "মূল বেতন:" : "Base:"}{" "}
-                {currentUser.salaryType === "DAILY"
-                  ? `${formatCurrencyBDT(currentUser.dailySalaryBdt, nf, 0)}/day`
-                  : currentUser.salaryType === "HOURLY"
-                    ? `${formatCurrencyBDT(currentUser.hourlyRateBdt, nf, 0)}/hr`
-                    : `${formatCurrencyBDT(currentUser.monthlySalaryBdt, nf, 0)}/mo`}
+              <div className="text-xs text-slate-500 mt-1.5 font-mono-tabular flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  {currentUser.salaryType} · {lang === "bn" ? "মূল বেতন:" : "Base:"}{" "}
+                  {currentUser.salaryType === "DAILY"
+                    ? `${formatCurrencyBDT(currentUser.dailySalaryBdt, nf, 0)}/day`
+                    : currentUser.salaryType === "HOURLY"
+                      ? `${formatCurrencyBDT(currentUser.hourlyRateBdt, nf, 0)}/hr`
+                      : `${formatCurrencyBDT(currentUser.monthlySalaryBdt, nf, 0)}/mo`}
+                </span>
+                <span aria-hidden="true">·</span>
+                <ColorPalettePicker compact lang={lang} onToast={onToast} />
               </div>
             </div>
 
@@ -2578,23 +2668,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 <span>{lang === "bn" ? "ম্যানুয়াল Check-In মালিক দ্বারা বন্ধ" : "Manual Check-In Locked by Owner"}</span>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleClockToggle}
-                className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white transition-all active:scale-[0.98] ${
-                  activeSession
-                    ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 shadow-md shadow-amber-900/25"
-                    : "stm-btn-primary"
-                }`}
-              >
-                {activeSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
-                <span>
-                  {activeSession
-                    ? lang === "bn" ? "ম্যানুয়াল Check Out" : "Manual Check Out"
-                    : lang === "bn" ? "ম্যানুয়াল Check In" : "Manual Check In"}
-                </span>
-              </button>
+              <SlideToClockButton
+                checkedIn={Boolean(activeSession)}
+                busy={busy}
+                lang={lang}
+                onConfirm={() => void handleClockToggle()}
+              />
             )}
 
             {/* Permission-Gated Close Shop Button */}
@@ -3039,8 +3118,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           </section>
         ) : null}
 
-        {/* SUB-NAVIGATION TABS */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#131C31] border border-[#D5DFEC] dark:border-[#24334F] w-fit max-w-full overflow-x-auto">
+        {/* SUB-NAVIGATION TABS (Desktop & Tablet) */}
+        <div className="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#111A2E] border border-[#DDE4F0] dark:border-[#22304D] w-fit max-w-full overflow-x-auto">
           {(
             [
               ["ATTENDANCE", lang === "bn" ? "উপস্থিতি ইতিহাস (দেখুন)" : "My Attendance (Read-Only)", Clock],
@@ -3054,7 +3133,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               onClick={() => setEmpTab(k)}
               className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
                 empTab === k
-                  ? "bg-emerald-700 text-white shadow-xs"
+                  ? "stm-btn-primary text-white shadow-xs"
                   : "text-slate-600 dark:text-slate-300/90 hover:text-slate-900 dark:hover:text-white"
               }`}
             >
@@ -3112,10 +3191,25 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               </div>
             </div>
 
+            {/* Monthly Color-Coded Attendance Heatmap Calendar */}
+            <AttendanceHeatmapCalendar
+              attendanceLogs={attendanceLogs}
+              weeklyHoliday={currentUser.weeklyHoliday ?? 5}
+              nowMs={nowMs}
+              lang={lang}
+              nf={nf}
+            />
+
             {attendanceLogs.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-500">
-                {lang === "bn" ? "এখনো কোনো উপস্থিতি রেকর্ড নেই।" : "No attendance sessions recorded yet."}
-              </p>
+              <EmptyStateCard
+                icon={<Clock className="w-6 h-6" />}
+                title={lang === "bn" ? "এখনো কোনো উপস্থিতি রেকর্ড নেই" : "No attendance sessions yet"}
+                subtitle={
+                  lang === "bn"
+                    ? "Check In করলে আপনার প্রতিদিনের কাজের সময় ও ক্যালেন্ডার এখানে দেখা যাবে।"
+                    : "Your daily shift logs and calendar highlights will appear here once you check in."
+                }
+              />
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-[#24334F]">
                 {attendanceLogs.map((l) => {
@@ -3158,13 +3252,29 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         {/* TAB 2: READ-ONLY WALLET & FINES */}
         {empTab === "WALLET" && (
           <div key="WALLET" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
-            <h2 className="text-sm font-bold">
-              {lang === "bn" ? "বেতন প্রাপ্তি, অগ্রিম, বোনাস ও জরিমানার হিসাব" : "Salary Payouts, Advances, Bonuses & Fines Ledger"}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <h2 className="text-sm font-bold">
+                {lang === "bn" ? "বেতন প্রাপ্তি, অগ্রিম, বোনাস ও জরিমানার হিসাব" : "Salary Payouts, Advances, Bonuses & Fines Ledger"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSalarySlipOpen(true)}
+                className="min-h-[38px] px-3.5 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{lang === "bn" ? "স্যালারি স্লিপ (PDF/WhatsApp)" : "Salary Slip (PDF/Share)"}</span>
+              </button>
+            </div>
             {walletTransactions.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-500">
-                {lang === "bn" ? "এখনো কোনো বেতন বা জরিমানা লেনদেন হয়নি।" : "No wallet transactions yet."}
-              </p>
+              <EmptyStateCard
+                icon={<Wallet className="w-6 h-6" />}
+                title={lang === "bn" ? "এখনো কোনো বেতন বা জরিমানা লেনদেন হয়নি" : "No wallet transactions yet"}
+                subtitle={
+                  lang === "bn"
+                    ? "মালিক বেতন, অগ্রিম বা বোনাস দিলে সাথে সাথে এখানে হিসাব যোগ হবে।"
+                    : "Salary payouts, advances, bonuses, and deductions will appear here."
+                }
+              />
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-[#24334F]">
                 {walletTransactions.map((tx) => (
@@ -3562,6 +3672,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           lastValidGpsAtRef.current = ts;
           lastFaceRemindAtRef.current = 0;
           setLastActivityAtMs(ts);
+          notifyNativeFaceVerified(ts);
           presenceChallengeRef.current = null;
           setPresenceChallenge(null);
           setManualFaceModalOpen(false);
@@ -3596,6 +3707,63 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           void syncToCloudNow().catch(() => undefined);
         }}
       />
+
+      <SalarySlipModal
+        open={salarySlipOpen}
+        onClose={() => setSalarySlipOpen(false)}
+        lang={lang}
+        nf={nf}
+        shop={shop}
+        employee={currentUser}
+        stats={stats}
+        attendanceLogs={attendanceLogs}
+        walletTransactions={walletTransactions}
+        onToast={onToast}
+      />
+
+      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar */}
+      <nav
+        aria-label={lang === "bn" ? "মোবাইল মেনু" : "Mobile navigation"}
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 stm-glass-header border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.4)] grid grid-cols-4 items-center px-2 no-print"
+      >
+        {(
+          [
+            { key: "ATTENDANCE", label: lang === "bn" ? "হাজিরা" : "Home", Icon: Clock },
+            { key: "WALLET", label: lang === "bn" ? "ওয়ালেট" : "Wallet", Icon: Wallet },
+            { key: "REQUESTS", label: lang === "bn" ? "আবেদন" : "Requests", Icon: Send },
+          ] as const
+        ).map(({ key, label, Icon }) => {
+          const active = empTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setEmpTab(key);
+                window.scrollTo({ top: document.body.scrollHeight * 0.45, behavior: "smooth" });
+              }}
+              className={`min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
+                active
+                  ? "text-[var(--stm-accent)] bg-[var(--stm-accent-soft)] font-bold"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[11px] leading-tight truncate">{label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setSalarySlipOpen(true)}
+          className="min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 transition-all active:scale-95 font-semibold"
+        >
+          <FileText className="w-5 h-5" />
+          <span className="text-[11px] leading-tight truncate">
+            {lang === "bn" ? "স্লিপ" : "Slip"}
+          </span>
+        </button>
+      </nav>
     </div>
   );
 };

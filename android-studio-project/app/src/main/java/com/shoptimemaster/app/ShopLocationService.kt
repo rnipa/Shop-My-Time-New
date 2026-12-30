@@ -13,11 +13,16 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -56,6 +61,12 @@ class ShopLocationService : Service() {
         const val KEY_LAST_VALID_LOC_MS = "duty_last_valid_loc_ms"
         const val KEY_LAST_MOCK_MS = "duty_last_mock_ms"
         const val KEY_GPS_DISABLED_SINCE_MS = "duty_gps_disabled_since_ms"
+        const val KEY_LAST_FACE_VERIFIED_MS = "duty_last_face_verified_ms"
+        const val KEY_LAST_FACE_ALERT_MS = "duty_last_face_alert_ms"
+
+        const val FACE_CHECK_LIMIT_MS = 3L * 60L * 60L * 1000L
+        const val FACE_CHECK_GRACE_MS = 5L * 60L * 1000L
+        val ALARM_VIBRATION_PATTERN = longArrayOf(0L, 500L, 150L, 500L, 150L, 500L, 150L, 500L)
 
         const val ACTION_START = "com.shoptimemaster.app.ACTION_START_DUTY"
         const val ACTION_START_STANDBY = "com.shoptimemaster.app.ACTION_START_STANDBY"
@@ -64,8 +75,31 @@ class ShopLocationService : Service() {
 
         const val CHANNEL_STICKY = "stm_duty_sticky"
         const val CHANNEL_ALERTS = "stm_duty_alerts"
+        const val CHANNEL_FACE_ALARM = "stm_face_verify_alarm_v1"
         private const val STICKY_NOTIF_ID = 3001
         private const val ALERT_NOTIF_ID = 3002
+        private const val FACE_ALARM_NOTIF_ID = 3003
+
+        fun triggerStrongVibration(context: Context) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                    vm?.defaultVibrator?.vibrate(
+                        VibrationEffect.createWaveform(ALARM_VIBRATION_PATTERN, -1)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vib?.vibrate(VibrationEffect.createWaveform(ALARM_VIBRATION_PATTERN, -1))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vib?.vibrate(ALARM_VIBRATION_PATTERN, -1)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -89,8 +123,30 @@ class ShopLocationService : Service() {
                 ).apply {
                     description = "দোকানে প্রবেশ, প্রস্থান ও মালিকের জরুরি নোটিশ"
                     enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 280L, 100L, 280L)
                 }
                 mgr.createNotificationChannel(alerts)
+            }
+            if (mgr.getNotificationChannel(CHANNEL_FACE_ALARM) == null) {
+                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttrs = AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .build()
+                val faceAlarm = NotificationChannel(
+                    CHANNEL_FACE_ALARM,
+                    "৩ ঘণ্টা ফেস যাচাই অ্যালার্ম",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "লক স্ক্রিনেও ৩ ঘণ্টা পূর্ণ হলে সাউন্ড ও ভাইব্রেশনে ফেস ভেরিফিকেশন সতর্কতা দেয়"
+                    enableVibration(true)
+                    vibrationPattern = ALARM_VIBRATION_PATTERN
+                    setSound(alarmUri, audioAttrs)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setBypassDnd(true)
+                }
+                mgr.createNotificationChannel(faceAlarm)
             }
         }
     }
@@ -108,6 +164,9 @@ class ShopLocationService : Service() {
             val isWatch = prefs.getBoolean(KEY_WATCH_CHECKIN, false)
             if (isDuty || isWatch) {
                 checkHardwareLocationState()
+                if (isDuty) {
+                    checkThreeHourFaceDeadline()
+                }
                 updateStickyNotification()
                 mainHandler.postDelayed(this, 20_000L)
             }
@@ -509,6 +568,83 @@ class ShopLocationService : Service() {
         prefs.edit().putString(KEY_PENDING_EVENTS, arr.toString()).apply()
     }
 
+    private fun checkThreeHourFaceDeadline() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DUTY_ACTIVE, false)) return
+        val checkInMs = prefs.getLong(KEY_CHECKIN_MS, 0L)
+        if (checkInMs <= 0L) return
+        val lastFaceMs = prefs.getLong(KEY_LAST_FACE_VERIFIED_MS, 0L)
+        val baselineMs = max(checkInMs, lastFaceMs)
+        val now = System.currentTimeMillis()
+        val elapsedMs = now - baselineMs
+
+        if (elapsedMs >= FACE_CHECK_LIMIT_MS + FACE_CHECK_GRACE_MS) {
+            val freezeCapMs = max(checkInMs + 1000L, min(now, baselineMs + FACE_CHECK_LIMIT_MS))
+            recordPendingSystemEvent(
+                action = "AUTO_CHECKOUT",
+                lat = 0.0,
+                lng = 0.0,
+                timestampMs = freezeCapMs,
+                reason = "INACTIVITY_TIMEOUT"
+            )
+            prefs.edit()
+                .putBoolean(KEY_DUTY_ACTIVE, false)
+                .remove(KEY_LAST_FACE_ALERT_MS)
+                .apply()
+            showFaceAlarmNotification(
+                title = "⛔ ডিউটি অটো বন্ধ হয়েছে",
+                body = "৩ ঘণ্টা পর লাইভ ফেস যাচাই না করায় আপনার ডিউটি টাইমার স্বয়ংক্রিয়ভাবে বন্ধ করা হয়েছে।"
+            )
+            return
+        }
+
+        if (elapsedMs >= FACE_CHECK_LIMIT_MS) {
+            val lastAlertMs = prefs.getLong(KEY_LAST_FACE_ALERT_MS, 0L)
+            if (now - lastAlertMs >= 60_000L) {
+                prefs.edit().putLong(KEY_LAST_FACE_ALERT_MS, now).apply()
+                val remainSec = max(0L, ((baselineMs + FACE_CHECK_LIMIT_MS + FACE_CHECK_GRACE_MS) - now) / 1000L)
+                val mins = remainSec / 60L
+                val secs = remainSec % 60L
+                val leftStr = String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+                showFaceAlarmNotification(
+                    title = "📸 ফেস যাচাই করুন (৩ ঘণ্টা পূর্ণ) — $leftStr বাকি",
+                    body = "একটানা ৩ ঘণ্টা ডিউটি চালু রয়েছে। সময় শেষ হওয়ার আগে লাইভ ফেস যাচাই করুন, নাহলে টাইমার অটো বন্ধ হয়ে যাবে!"
+                )
+            }
+        }
+    }
+
+    private fun showFaceAlarmNotification(title: String, body: String) {
+        ensureChannels(this)
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            FACE_ALARM_NOTIF_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(this, CHANNEL_FACE_ALARM)
+            .setSmallIcon(R.drawable.ic_notif_shop)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVibrate(ALARM_VIBRATION_PATTERN)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_LIGHTS)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        mgr.notify(FACE_ALARM_NOTIF_ID, notif)
+        triggerStrongVibration(this)
+    }
+
     private fun showGeofenceAlertNotification(title: String, body: String) {
         val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -526,6 +662,7 @@ class ShopLocationService : Service() {
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVibrate(longArrayOf(0L, 280L, 100L, 280L))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()

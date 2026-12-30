@@ -23,6 +23,8 @@ import { HistoryView, ManualEntryModal } from "./components/HistoryView";
 import { LocationGateOverlay } from "./components/LocationGateOverlay";
 import { OnboardingFlow, PinLockScreen } from "./components/OnboardingFlow";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallBanner";
+import { AppUpdateBanner } from "./components/AppUpdateBanner";
+import { DashboardSkeleton } from "./components/UiEnhancements";
 import { SettingsView } from "./components/SettingsView";
 import { SplashIntroScreen } from "./components/SplashIntroScreen";
 import { TeamWorkspaceView } from "./components/TeamWorkspaceView";
@@ -44,7 +46,14 @@ import {
   computeDayMetricsMap,
   computeIncomeMetricsForMonth,
 } from "./engine/analyticsEngine";
-import { OperationType, auth, db, handleFirestoreError, testConnection } from "./firebase/firebase";
+import {
+  OperationType,
+  auth,
+  db,
+  handleFirestoreError,
+  isFirestoreUnavailableError,
+  testConnection,
+} from "./firebase/firebase";
 import {
   AdminAuditEntry,
   CloudAlertBroadcast,
@@ -94,6 +103,7 @@ import {
   removeAlertHistoryItem,
   triggerSystemNotification,
 } from "./utils/notifications";
+import { applyColorPalette, getStoredColorPalette } from "./utils/themePalette";
 
 type MainTab = "HOME" | "TRACKER" | "HISTORY" | "ANALYTICS" | "TEAM" | "SETTINGS";
 
@@ -279,7 +289,11 @@ export default function App() {
 
   useEffect(() => {
     if (authReady && firebaseUser && !booting) {
-      void refreshCloudWorkspace();
+      void refreshCloudWorkspace().catch((err) => {
+        if (!isFirestoreUnavailableError(err)) {
+          console.warn("Cloud workspace refresh error:", err);
+        }
+      });
     }
   }, [authReady, firebaseUser, booting, refreshCloudWorkspace]);
 
@@ -296,7 +310,13 @@ export default function App() {
         (snap) => {
           if (snap.exists()) setCloudEmployee(snap.data() as CloudEmployee);
         },
-        (err) => handleFirestoreError(err, OperationType.GET, empDocPath)
+        (err) => {
+          if (isFirestoreUnavailableError(err)) {
+            console.warn(`Firestore stream temporarily unavailable (${empDocPath})`);
+            return;
+          }
+          handleFirestoreError(err, OperationType.GET, empDocPath);
+        }
       )
     );
 
@@ -308,7 +328,13 @@ export default function App() {
         (snap) => {
           if (snap.exists()) setCloudShop(snap.data() as CloudShop);
         },
-        (err) => handleFirestoreError(err, OperationType.GET, shopDocPath)
+        (err) => {
+          if (isFirestoreUnavailableError(err)) {
+            console.warn(`Firestore stream temporarily unavailable (${shopDocPath})`);
+            return;
+          }
+          handleFirestoreError(err, OperationType.GET, shopDocPath);
+        }
       )
     );
 
@@ -478,6 +504,8 @@ export default function App() {
     const nextTheme = prefs.theme === "dark" ? "light" : "dark";
     const updated: AppPreferences = { ...prefs, theme: nextTheme };
     setPrefs(updated);
+    document.documentElement.classList.toggle("dark", nextTheme === "dark");
+    applyColorPalette(getStoredColorPalette());
     await putItem("preferences", updated).catch(() => {});
   }, [prefs]);
 
@@ -834,6 +862,7 @@ export default function App() {
         {!booting && (
           <LocationGateOverlay lang={prefs.language}>
             <OfflineIndicator lang={prefs.language} />
+            <AppUpdateBanner lang={prefs.language} />
             {!authSession ? (
               <FrontAuthPage
                 prefs={prefs}
@@ -854,14 +883,7 @@ export default function App() {
                 onToast={showToast}
               />
             ) : !workspace ? (
-              <div className="min-h-screen flex flex-col items-center justify-center bg-[#EEF2F7] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100 gap-4 animate-stm-fade-up">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 animate-stm-float">
-                  <Store className="w-6 h-6" />
-                </div>
-                <div className="text-sm font-semibold">
-                  {prefs.language === "bn" ? "দোকানের ড্যাশবোর্ড লোড হচ্ছে..." : "Loading Shop Workspace..."}
-                </div>
-              </div>
+              <DashboardSkeleton lang={prefs.language} />
             ) : workspace.currentUser.role === "ADMIN" ? (
               <AdminWorkspace
                 token={authSession.token}
@@ -948,6 +970,7 @@ export default function App() {
 
   return (
     <LocationGateOverlay lang={lang}>
+      <AppUpdateBanner lang={lang} />
       <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#D5DFEC] dark:border-[#24334F] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">

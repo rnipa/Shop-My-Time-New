@@ -37,6 +37,26 @@ import {
 } from "../utils/faceNeuralEngine";
 
 export type FaceModalMode = "AUTO" | "ENROLL" | "VERIFY" | "ADMIN_ENROLL" | "ADMIN_VERIFY";
+type LivenessChallenge = "BLINK" | "TURN_LEFT" | "TURN_RIGHT";
+
+const LIVENESS_CHALLENGES: LivenessChallenge[] = ["BLINK", "TURN_LEFT", "TURN_RIGHT"];
+
+function pickRandomChallenge(exclude?: LivenessChallenge): LivenessChallenge {
+  const pool = exclude
+    ? LIVENESS_CHALLENGES.filter((c) => c !== exclude)
+    : LIVENESS_CHALLENGES;
+  return pool[Math.floor(Math.random() * pool.length)] ?? "BLINK";
+}
+
+function getChallengeLabel(challenge: LivenessChallenge, lang: "bn" | "en"): string {
+  if (challenge === "BLINK") {
+    return lang === "bn" ? "চোখের পলক ফেলুন" : "Blink your eyes once";
+  }
+  if (challenge === "TURN_LEFT") {
+    return lang === "bn" ? "মাথা সামান্য বামে ঘোরান" : "Turn head slightly left";
+  }
+  return lang === "bn" ? "মাথা সামান্য ডানে ঘোরান" : "Turn head slightly right";
+}
 
 interface LiveFaceVerifyModalProps {
   open: boolean;
@@ -163,6 +183,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   const eyeOpenSeenRef = useRef(false);
   const eyeClosedSeenRef = useRef(false);
   const baselineYawRef = useRef<number | null>(null);
+  const challengeRef = useRef<LivenessChallenge>("BLINK");
 
   const [resolvedMode, setResolvedMode] = useState<ResolvedMode>("VERIFY");
   const [facingMode, setFacingMode] = useState<"user" | "environment">(defaultFacingMode);
@@ -179,6 +200,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   const [matchDist, setMatchDist] = useState<number | null>(null);
   const [faceVisible, setFaceVisible] = useState(false);
   const [livenessOk, setLivenessOk] = useState(false);
+  const [livenessChallenge, setLivenessChallenge] = useState<LivenessChallenge>("BLINK");
   const [faceMismatchAlert, setFaceMismatchAlert] = useState(false);
   const [faceHint, setFaceHint] = useState("");
   const [legacyUpgradeNotice, setLegacyUpgradeNotice] = useState(false);
@@ -311,6 +333,9 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     eyeOpenSeenRef.current = false;
     eyeClosedSeenRef.current = false;
     baselineYawRef.current = null;
+    const nextChallenge = pickRandomChallenge();
+    challengeRef.current = nextChallenge;
+    setLivenessChallenge(nextChallenge);
     enrolledThisRunRef.current = false;
     savingRef.current = false;
     submittingRef.current = false;
@@ -320,6 +345,17 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     setFaceVisible(false);
     setLivenessOk(false);
     setFaceMismatchAlert(false);
+  }, []);
+
+  const handleRerollChallenge = useCallback(() => {
+    const next = pickRandomChallenge(challengeRef.current);
+    challengeRef.current = next;
+    setLivenessChallenge(next);
+    livenessPassedRef.current = false;
+    eyeOpenSeenRef.current = false;
+    eyeClosedSeenRef.current = false;
+    baselineYawRef.current = null;
+    setLivenessOk(false);
   }, []);
 
   const startPipeline = useCallback(
@@ -549,11 +585,13 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
           return;
         }
 
-        // Real liveness tracking (Eye Aspect Ratio blink OR subtle head yaw shift)
-        if (res.ear !== null) {
-          if (res.ear > 0.245) eyeOpenSeenRef.current = true;
+        // Real randomized liveness challenge (ENROLL accepts blink OR head turn; VERIFY enforces the assigned random action)
+        const activeChallenge = challengeRef.current;
+        const enforceRandom = runModeRef.current === "VERIFY";
+        if (res.ear !== null && (!enforceRandom || activeChallenge === "BLINK")) {
+          if (res.ear > 0.242) eyeOpenSeenRef.current = true;
           if (eyeOpenSeenRef.current && res.ear < 0.215) eyeClosedSeenRef.current = true;
-          if (eyeClosedSeenRef.current && res.ear > 0.235) {
+          if (eyeClosedSeenRef.current && res.ear > 0.232) {
             livenessPassedRef.current = true;
             setLivenessOk(true);
           }
@@ -561,9 +599,26 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         if (res.yawRatio !== null) {
           if (baselineYawRef.current === null) {
             baselineYawRef.current = res.yawRatio;
-          } else if (Math.abs(res.yawRatio - baselineYawRef.current) >= 0.085) {
-            livenessPassedRef.current = true;
-            setLivenessOk(true);
+          } else {
+            const delta = res.yawRatio - baselineYawRef.current;
+            if (!enforceRandom) {
+              if (Math.abs(delta) >= 0.08) {
+                livenessPassedRef.current = true;
+                setLivenessOk(true);
+              }
+            } else if (activeChallenge === "TURN_LEFT") {
+              const passed = isMirrored ? delta >= 0.068 : delta <= -0.068;
+              if (passed) {
+                livenessPassedRef.current = true;
+                setLivenessOk(true);
+              }
+            } else if (activeChallenge === "TURN_RIGHT") {
+              const passed = isMirrored ? delta <= -0.068 : delta >= 0.068;
+              if (passed) {
+                livenessPassedRef.current = true;
+                setLivenessOk(true);
+              }
+            }
           }
         }
 
@@ -768,10 +823,11 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         }
 
         if (passStreakRef.current >= VERIFY_REQUIRED_FRAMES && needLiveness && !livenessPassedRef.current) {
+          const actionText = getChallengeLabel(challengeRef.current, lang);
           setFaceHint(
             lang === "bn"
-              ? `মুখ মিলেছে (${formatNumber(effectivePct, nf)}%) — একবার পলক ফেলুন বা সামান্য মাথা ঘোরান`
-              : `Face matched (${effectivePct}%) — blink or turn head slightly`
+              ? `মুখ মিলেছে (${formatNumber(effectivePct, nf)}%) — এখন: ${actionText}`
+              : `Face matched (${effectivePct}%) — now: ${actionText}`
           );
         } else {
           setFaceHint(
@@ -1043,6 +1099,46 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Random Live Liveness Challenge Banner (VERIFY mode) */}
+          {resolvedMode === "VERIFY" && (camPhase === "SCANNING" || camPhase === "VERIFIED") && (
+            <div
+              className={`w-full max-w-[17rem] rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold transition-colors ${
+                livenessOk
+                  ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="text-sm shrink-0">
+                  {livenessOk
+                    ? "✅"
+                    : livenessChallenge === "BLINK"
+                      ? "👁"
+                      : livenessChallenge === "TURN_LEFT"
+                        ? "⬅️"
+                        : "➡️"}
+                </span>
+                <span className="truncate">
+                  {livenessOk
+                    ? lang === "bn"
+                      ? "লাইভ অ্যাকশন নিশ্চিত হয়েছে"
+                      : "Live check passed"
+                    : getChallengeLabel(livenessChallenge, lang)}
+                </span>
+              </span>
+              {!livenessOk && camPhase === "SCANNING" && (
+                <button
+                  type="button"
+                  onClick={handleRerollChallenge}
+                  title={lang === "bn" ? "অন্য অ্যাকশন নিন" : "Try another action"}
+                  className="shrink-0 w-7 h-7 rounded-lg border border-amber-500/40 bg-white/60 dark:bg-slate-900/60 hover:bg-amber-500/20 flex items-center justify-center transition-transform active:scale-95"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Progress Bar */}
           <div className="w-60 sm:w-64 h-2 rounded-full bg-slate-200 dark:bg-[#0B1120] overflow-hidden border border-[#D5DFEC] dark:border-[#24334F]">
