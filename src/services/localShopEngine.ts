@@ -633,11 +633,13 @@ function runAutoShiftProtection(
       continue;
     }
 
-    // 3. Stale / Killed-App / Turned-Off GPS Auto-Close (20m without verified GPS heartbeat)
-    const hasShopGps = shop.latitude !== null && shop.longitude !== null;
+    // 3. Stale / Abandoned Shift Auto-Close (3h without verified GPS heartbeat)
+    // Note: Do NOT close active shifts after 20 min because Android WebView suspends JS timers
+    // when minimized inside the shop while the native duty service keeps running.
+    // Shift-end, shop-close, real GEOFENCE_EXIT, GPS_DISABLED, MOCK_GPS, and 3h face check still govern active shifts.
     const isEmployeeInitiated = log.source !== "ADMIN_OVERRIDE" || Boolean(log.lastVerifiedGpsMs);
     const lastVerified = log.lastVerifiedGpsMs || log.updatedAt || log.checkInMs;
-    const staleThresholdMs = hasShopGps ? 20 * 60 * 1000 : 45 * 60 * 1000;
+    const staleThresholdMs = 3 * 60 * 60 * 1000;
     if (isEmployeeInitiated && nowMs - lastVerified > staleThresholdMs) {
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, lastVerified));
       if (u) {
@@ -657,7 +659,7 @@ function runAutoShiftProtection(
         [...(log.integrityFlags || []), "SIGNAL_LOST"]
       );
       log.notes = appendIntegrityFlagToNotes(
-        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ২০+ মিনিট বিচ্ছিন্ন ছিল)`,
+        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ৩+ ঘণ্টা বিচ্ছিন্ন ছিল)`,
         "SIGNAL_LOST"
       );
       log.updatedAt = nowMs;
@@ -671,7 +673,7 @@ function runAutoShiftProtection(
           actorName: "Anti-Cheat Guard",
           actorRole: "ADMIN",
           targetName: log.employeeName,
-          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 20+ min without GPS/app heartbeat.`,
+          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 3+ hours without GPS/app heartbeat.`,
         },
         shop.id
       );
@@ -2700,7 +2702,7 @@ export const localShopEngine = {
         if (!shop.isOpen) {
           throw new Error("Shop is currently CLOSED.");
         }
-        if (accuracy > 85) {
+        if (accuracy > 65) {
           throw new Error(`Passive GPS accuracy too weak (${Math.round(accuracy)}m) to avoid network drift.`);
         }
         const todayStr = getDhakaDateStr(now);
@@ -2718,8 +2720,10 @@ export const localShopEngine = {
           throw new Error("Auto Check-In paused after Manual Check-Out today.");
         }
       }
-      if (distanceMeters > radius) {
-        throw new Error(`Outside shop geofence (${distanceMeters}m away, permitted ${radius}m).`);
+      const checkInAllowance = accuracy <= 65 ? Math.min(20, Math.round(accuracy * 0.35)) : 0;
+      const allowedCheckInDist = radius + checkInAllowance;
+      if (distanceMeters > allowedCheckInDist) {
+        throw new Error(`Outside shop geofence (${distanceMeters}m away, permitted ${allowedCheckInDist}m).`);
       }
       if (activeLog) {
         activeLog.lastVerifiedGpsMs = now;
@@ -2789,6 +2793,9 @@ export const localShopEngine = {
 
     if (!activeLog) {
       return { ok: true, isCheckedIn: false, distanceMeters };
+    }
+    if (!isAntiCheatExit && accuracy > 60) {
+      throw new Error(`GPS accuracy too weak (${Math.round(accuracy)}m) to confirm shop exit.`);
     }
     if (!isAntiCheatExit && distanceMeters <= radius) {
       throw new Error("Still inside shop perimeter.");
@@ -3453,14 +3460,30 @@ export const localShopEngine = {
           l.shopId === shopId &&
           (input.scopedEmployeeId ? l.employeeId === input.scopedEmployeeId : true)
       );
+      const prevById = new Map(prevScoped.map((l) => [l.id, l]));
+      const mergedNextScoped = nextScoped.map((remote) => {
+        const prev = prevById.get(remote.id);
+        if (!prev) return remote;
+        const bestVerified = Math.max(prev.lastVerifiedGpsMs || 0, remote.lastVerifiedGpsMs || 0);
+        // Never overwrite a newer local ACTIVE record with a stale remote copy
+        if (prev.status === "ACTIVE" && remote.status === "ACTIVE" && (prev.updatedAt || 0) > (remote.updatedAt || 0)) {
+          return {
+            ...prev,
+            ...(bestVerified > 0 ? { lastVerifiedGpsMs: bestVerified } : {}),
+          };
+        }
+        return bestVerified > 0 && bestVerified !== remote.lastVerifiedGpsMs
+          ? { ...remote, lastVerifiedGpsMs: bestVerified }
+          : remote;
+      });
       if (input.replaceAttendanceForShop) {
-        if (JSON.stringify(prevScoped) !== JSON.stringify(nextScoped)) {
-          db.attendanceLogs = [...otherLogs, ...nextScoped];
+        if (JSON.stringify(prevScoped) !== JSON.stringify(mergedNextScoped)) {
+          db.attendanceLogs = [...otherLogs, ...mergedNextScoped];
           changed = true;
         }
       } else {
         const byId = new Map(prevScoped.map((l) => [l.id, l]));
-        for (const l of nextScoped) {
+        for (const l of mergedNextScoped) {
           const cur = byId.get(l.id);
           if (!cur || l.updatedAt >= cur.updatedAt) byId.set(l.id, l);
         }

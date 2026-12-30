@@ -22,8 +22,8 @@ import { validateGpsSample } from "../utils/antiCheat";
 import {
   FACE_MATCH_THRESHOLD,
   analyzeLiveFaceFrame,
-  averageFaceDescriptors,
-  compareFaceDescriptors,
+  buildConsistentEnrollmentDescriptor,
+  compareBestCandidate,
   isValidFaceDescriptor,
 } from "../utils/faceBiometrics";
 
@@ -62,6 +62,7 @@ type CameraPhase =
   | "ERROR";
 
 const REQUIRED_FRAMES = 5;
+const ENROLL_TARGET_FRAMES = 6;
 
 export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   open,
@@ -87,6 +88,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
   const passStreakRef = useRef(0);
   const motionSeenRef = useRef(false);
   const enrollSamplesRef = useRef<number[][]>([]);
+  const recentMatchScoresRef = useRef<number[]>([]);
   const enrollingInFlightRef = useRef(false);
   const enrolledThisRunRef = useRef(false);
   const submittingRef = useRef(false);
@@ -212,6 +214,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
     motionSeenRef.current = false;
     prevFrameRef.current = null;
     enrollSamplesRef.current = [];
+    recentMatchScoresRef.current = [];
     enrollingInFlightRef.current = false;
     enrolledThisRunRef.current = false;
     setLivenessPct(0);
@@ -330,7 +333,14 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
 
-      ctx.drawImage(video, 0, 0, W, H);
+      // Aspect-preserving centered square crop matching the circular viewfinder 1:1
+      // Prevents 16:9 / 4:3 cameras from squashing the face and capturing extra background
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const side = Math.min(vw, vh);
+      const sx = Math.floor((vw - side) / 2);
+      const sy = Math.floor((vh - side) / 2);
+      ctx.drawImage(video, sx, sy, side, side, 0, 0, W, H);
 
       let detectedBox: { x: number; y: number; width: number; height: number } | null = null;
       if (detector) {
@@ -382,25 +392,41 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         passStreakRef.current = Math.max(0, passStreakRef.current - 1);
         setMatchPct(null);
         setFaceMismatchAlert(false);
-        setFaceHint(
-          lang === "bn"
-            ? "আপনার মুখমণ্ডল গোলাকার ফ্রেমের মাঝে রাখুন"
-            : "Keep your face centered inside the oval"
+        const hintMsg =
+          analysis.qualityHint === "OFF_CENTER"
+            ? lang === "bn"
+              ? "মুখটি ঠিক ডিম্বাকৃতি ফ্রেমের মাঝে রাখুন"
+              : "Center your face inside the oval guide"
+            : analysis.qualityHint === "TOO_FAR"
+              ? lang === "bn"
+                ? "মুখ ক্যামেরার একটু কাছে আনুন"
+                : "Move your face slightly closer to camera"
+              : lang === "bn"
+                ? "আপনার মুখমণ্ডল গোলাকার ফ্রেমের মাঝে রাখুন"
+                : "Keep your face centered inside the oval";
+        setFaceHint(hintMsg);
+        setLivenessPct(
+          Math.round(
+            (passStreakRef.current / (isEnrollMode ? ENROLL_TARGET_FRAMES : REQUIRED_FRAMES)) * 100
+          )
         );
-        setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
         return;
       }
 
       if (isEnrollMode) {
-        // MODE A: First-time Biometric Face Enrollment (collect 5 distinct moving live samples)
+        // MODE A: First-time Biometric Face Enrollment (collect 6 consistent moving live samples)
         setFaceMismatchAlert(false);
-        if (enrollSamplesRef.current.length === 0 || analysis.avgMotion > 0.35 || enrollSamplesRef.current.length < REQUIRED_FRAMES) {
+        if (
+          enrollSamplesRef.current.length === 0 ||
+          analysis.avgMotion > 0.3 ||
+          enrollSamplesRef.current.length < ENROLL_TARGET_FRAMES
+        ) {
           enrollSamplesRef.current.push(analysis.descriptor);
-          if (enrollSamplesRef.current.length > REQUIRED_FRAMES) {
+          if (enrollSamplesRef.current.length > ENROLL_TARGET_FRAMES) {
             enrollSamplesRef.current.shift();
           }
         }
-        passStreakRef.current = Math.min(REQUIRED_FRAMES, enrollSamplesRef.current.length);
+        passStreakRef.current = Math.min(ENROLL_TARGET_FRAMES, enrollSamplesRef.current.length);
 
         if (passStreakRef.current >= 3 && !motionSeenRef.current) {
           setFaceHint(
@@ -408,28 +434,33 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
               ? "লাইভ এনরোলমেন্টের জন্য সামান্য মাথা নাড়ুন বা পলক ফেলুন..."
               : "Move head slightly or blink to finish enrollment..."
           );
-          setLivenessPct(75);
+          setLivenessPct(70);
           return;
         }
 
-        const pct = Math.min(100, Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
+        const pct = Math.min(100, Math.round((passStreakRef.current / ENROLL_TARGET_FRAMES) * 100));
         setLivenessPct(pct);
 
-        if (passStreakRef.current >= REQUIRED_FRAMES && motionSeenRef.current) {
-          const averaged = averageFaceDescriptors(enrollSamplesRef.current);
-          if (averaged.length !== 64) {
+        if (passStreakRef.current >= ENROLL_TARGET_FRAMES && motionSeenRef.current) {
+          const built = buildConsistentEnrollmentDescriptor(enrollSamplesRef.current, 4, 0.72);
+          if (!built.descriptor) {
             enrollSamplesRef.current = [];
             passStreakRef.current = 0;
+            setFaceHint(
+              lang === "bn"
+                ? "ছবি অস্থির বা পেছনে বেশি নড়াচড়া ছিল — মুখ স্থির রেখে আবার চেষ্টা করুন"
+                : "Samples inconsistent — keep face steady inside the oval and retry"
+            );
             return;
           }
           enrollingInFlightRef.current = true;
           setFaceHint(
             lang === "bn"
-              ? "মুখের বায়োমেট্রিক টেমপ্লেট সংরক্ষণ হচ্ছে..."
-              : "Saving biometric face template..."
+              ? "পরিষ্কার বায়োমেট্রিক টেমপ্লেট সংরক্ষণ হচ্ছে..."
+              : "Saving clean biometric face template..."
           );
           try {
-            await onEnrollFace(averaged);
+            await onEnrollFace(built.descriptor);
             if (!cancelled) {
               enrolledThisRunRef.current = true;
               setMatchPct(100);
@@ -452,25 +483,35 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
         } else {
           setFaceHint(
             lang === "bn"
-              ? `মুখ স্ক্যান হচ্ছে (${enrollSamplesRef.current.length}/${REQUIRED_FRAMES}) — সামনে তাকান...`
-              : `Capturing face (${enrollSamplesRef.current.length}/${REQUIRED_FRAMES}) — look straight...`
+              ? `মুখ স্ক্যান হচ্ছে (${enrollSamplesRef.current.length}/${ENROLL_TARGET_FRAMES}) — সামনে তাকান...`
+              : `Capturing face (${enrollSamplesRef.current.length}/${ENROLL_TARGET_FRAMES}) — look straight...`
           );
         }
         return;
       }
 
-      // MODE B: Identity Verification against enrolledDescriptor
-      const sim = compareFaceDescriptors(enrolledDescriptor || [], analysis.descriptor);
-      const scorePct = Math.round(sim * 100);
+      // MODE B: Pose- & Lighting-Tolerant Verification (multi-shift + best-of-3 recent frames)
+      const sim = compareBestCandidate(
+        enrolledDescriptor || [],
+        analysis.candidateDescriptors.length > 0
+          ? analysis.candidateDescriptors
+          : [analysis.descriptor]
+      );
+      recentMatchScoresRef.current.push(sim);
+      if (recentMatchScoresRef.current.length > 3) {
+        recentMatchScoresRef.current.shift();
+      }
+      const smoothedSim = Math.max(...recentMatchScoresRef.current);
+      const scorePct = Math.round(smoothedSim * 100);
       setMatchPct(scorePct);
 
-      if (sim < FACE_MATCH_THRESHOLD) {
+      if (smoothedSim < FACE_MATCH_THRESHOLD) {
         passStreakRef.current = Math.max(0, passStreakRef.current - 1);
         setFaceMismatchAlert(true);
         setFaceHint(
           lang === "bn"
-            ? `মুখ মিলছে না (${scorePct}%) — নিবন্ধিত কর্মী ${employeeName}-এর মুখ সামনে আনুন`
-            : `Face mismatch (${scorePct}%) — Registered worker ${employeeName} must verify`
+            ? `মুখ মিলছে না (${scorePct}%) — ফ্রেমের মাঝে ${employeeName}-এর মুখ রাখুন`
+            : `Face mismatch (${scorePct}%) — Center ${employeeName}'s face in the oval`
         );
         setLivenessPct(Math.round((passStreakRef.current / REQUIRED_FRAMES) * 100));
         return;
@@ -654,6 +695,21 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
             />
             <canvas ref={canvasRef} className="hidden" />
 
+            {/* Inner Face Alignment Oval Guide (isolates face from background) */}
+            <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full pointer-events-none">
+              <ellipse
+                cx="50"
+                cy="48"
+                rx="26"
+                ry="33"
+                fill="none"
+                stroke={faceMismatchAlert ? "#F43F5E" : "#34D399"}
+                strokeOpacity="0.65"
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+              />
+            </svg>
+
             {/* Circular Progress Overlay */}
             <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none">
               <circle
@@ -695,6 +751,13 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
                       : ""
                   }`}
             </div>
+            {!isEnrollMode && faceMismatchAlert && (
+              <p className="text-[10px] text-amber-600 dark:text-amber-300 max-w-xs mx-auto leading-snug pt-0.5">
+                {lang === "bn"
+                  ? "টিপস: মুখটি ডিম্বাকৃতি ফ্রেমের মাঝে রাখুন। পুরনো ভার্সনে এনরোল করা থাকলে মালিককে একবার 'ফেস রিসেট' করতে বলুন।"
+                  : "Tip: Center face in the oval. If enrolled on an older version, ask the Owner to tap 'Reset Face' once."}
+              </p>
+            )}
           </div>
 
           {(camPhase === "PERMISSION_DENIED" || camPhase === "ERROR") && (

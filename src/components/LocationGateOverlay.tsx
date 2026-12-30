@@ -126,7 +126,7 @@ export const LocationGateOverlay: React.FC<LocationGateOverlayProps> = ({
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
           enableHighAccuracy: true,
-          timeout: userInitiated ? 12000 : 8000,
+          timeout: userInitiated ? 15000 : 12000,
           maximumAge: 10000,
         });
       });

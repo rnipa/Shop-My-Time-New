@@ -143,6 +143,12 @@ class AndroidBridge(
     }
 
     @JavascriptInterface
+    fun getLastValidLocationMs(): Double {
+        val prefs = activity.getSharedPreferences(ShopLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(ShopLocationService.KEY_LAST_VALID_LOC_MS, 0L).toDouble()
+    }
+
+    @JavascriptInterface
     fun openLocationSettings() {
         activity.runOnUiThread {
             try {

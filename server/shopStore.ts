@@ -767,10 +767,11 @@ export function runServerAutoShiftProtection(
       continue;
     }
 
-    const hasShopGps = shop.latitude !== null && shop.longitude !== null;
+    // Only auto-close after 3+ hours without GPS/app heartbeat so minimized indoor shifts
+    // do not prematurely close and reset when the employee reopens the app.
     const isEmployeeInitiated = log.source !== "ADMIN_OVERRIDE" || Boolean(log.lastVerifiedGpsMs);
     const lastVerified = log.lastVerifiedGpsMs || log.updatedAt || log.checkInMs;
-    const staleThresholdMs = hasShopGps ? 20 * 60 * 1000 : 45 * 60 * 1000;
+    const staleThresholdMs = 3 * 60 * 60 * 1000;
     if (isEmployeeInitiated && nowMs - lastVerified > staleThresholdMs) {
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, lastVerified));
       if (u) {
@@ -787,7 +788,7 @@ export function runServerAutoShiftProtection(
       log.status = "COMPLETED";
       log.integrityFlags = Array.from(new Set([...(log.integrityFlags || []), "SIGNAL_LOST"]));
       log.notes = appendServerIntegrityFlag(
-        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ২০+ মিনিট বিচ্ছিন্ন ছিল)`,
+        `${log.notes ? `${log.notes} · ` : ""}অটো ক্লোজ (GPS/অ্যাপ সিগন্যাল ৩+ ঘণ্টা বিচ্ছিন্ন ছিল)`,
         "SIGNAL_LOST"
       );
       log.updatedAt = nowMs;
@@ -801,7 +802,7 @@ export function runServerAutoShiftProtection(
           actorName: "Anti-Cheat Guard",
           actorRole: "ADMIN",
           targetName: log.employeeName,
-          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 20+ min without GPS/app heartbeat.`,
+          detail: `Auto-closed ${log.employeeName} at last verified timestamp after 3+ hours without GPS/app heartbeat.`,
         },
         shop.id
       );

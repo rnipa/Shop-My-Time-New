@@ -90,6 +90,12 @@ import {
   verifyServerClockSkew,
 } from "../utils/antiCheat";
 import { isValidFaceDescriptor } from "../utils/faceBiometrics";
+import {
+  ExitConfirmationTracker,
+  GpsSmoother,
+  classifyGpsSignal,
+  evaluateShopGeofence,
+} from "../utils/gpsFilter";
 
 type EmpTab = "ATTENDANCE" | "WALLET" | "REQUESTS";
 
@@ -180,6 +186,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const lastValidGpsAtRef = useRef<number>(Date.now());
   const gpsDisabledSinceRef = useRef<number | null>(null);
   const antiCheatCheckoutLockRef = useRef<boolean>(false);
+  const gpsSmootherRef = useRef<GpsSmoother>(new GpsSmoother(5, 90_000));
+  const exitTrackerRef = useRef<ExitConfirmationTracker>(new ExitConfirmationTracker());
 
   // 3-Hour Continuous Shift-ON Guard & Live Face Verification
   const INACTIVITY_LIMIT_MS = 3 * 60 * 60 * 1000;
@@ -843,40 +851,58 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             }
           }
 
+          const smoothed = gpsSmootherRef.current.addSample({
+            latitude: lat,
+            longitude: lng,
+            accuracy: acc,
+            timestampMs: Date.now(),
+          });
+          const sLat = smoothed.latitude;
+          const sLng = smoothed.longitude;
+          const sAcc = smoothed.accuracy;
+
           gpsDisabledSinceRef.current = null;
           setGpsLostAlert(null);
           lastValidGpsAtRef.current = Date.now();
 
           const dist =
             shop.latitude !== null && shop.longitude !== null
-              ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
+              ? Math.round(haversineDistanceMeters(sLat, sLng, shop.latitude, shop.longitude))
               : null;
 
           setGpsStatus({
-            lat,
-            lng,
-            accuracy: acc,
+            lat: sLat,
+            lng: sLng,
+            accuracy: sAcc,
             distanceMeters: dist,
             updatedAt: Date.now(),
           });
 
-          const effRadius = Math.max(5, shop.geofenceRadius || 15);
-          const exitBuf = Math.min(12, Math.max(4, Math.round(effRadius * 0.5)));
+          const geoEval =
+            dist !== null
+              ? evaluateShopGeofence(dist, sAcc, shop.geofenceRadius || 15)
+              : null;
 
           let autoAction: "AUTO_CHECKIN" | "AUTO_CHECKOUT" | undefined = triggerServerAction;
           let isPassiveCheckIn = false;
 
-          if (!autoAction && autoWatchEnabled && shop.autoGeofenceEnabled && dist !== null) {
-            if (activeSessionRef.current && acc <= 120 && dist > effRadius + exitBuf) {
-              autoAction = "AUTO_CHECKOUT";
-            } else if (
-              !activeSessionRef.current &&
-              standbyWatchEnabled &&
-              acc <= 85 &&
-              dist <= effRadius
-            ) {
-              autoAction = "AUTO_CHECKIN";
-              isPassiveCheckIn = true;
+          if (!autoAction && autoWatchEnabled && shop.autoGeofenceEnabled && dist !== null && geoEval) {
+            if (activeSessionRef.current && geoEval.outsideForCheckOut) {
+              const exitCheck = exitTrackerRef.current.recordOutside(Date.now());
+              if (exitCheck.confirmed) {
+                autoAction = "AUTO_CHECKOUT";
+                exitTrackerRef.current.reset();
+              }
+            } else {
+              exitTrackerRef.current.recordInside();
+              if (
+                !activeSessionRef.current &&
+                standbyWatchEnabled &&
+                geoEval.insideForCheckIn
+              ) {
+                autoAction = "AUTO_CHECKIN";
+                isPassiveCheckIn = true;
+              }
             }
           }
 
@@ -884,9 +910,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             try {
               const res = await employeeAutoAttendanceApi(token, {
                 action: autoAction,
-                latitude: lat,
-                longitude: lng,
-                accuracy: acc,
+                latitude: gpsStatusRef.current?.lat ?? lat,
+                longitude: gpsStatusRef.current?.lng ?? lng,
+                accuracy: gpsStatusRef.current?.accuracy ?? acc,
                 passive: isPassiveCheckIn ? true : undefined,
                 allowAfterManualOut:
                   autoAction === "AUTO_CHECKIN"
@@ -949,7 +975,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               (lang === "bn" ? "লোকেশন পাওয়া যায়নি—অনুমতি পরীক্ষা করুন।" : "Location unavailable—check permissions.")
           );
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
       );
     },
     [
@@ -979,9 +1005,6 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       return;
     }
     if (!navigator.geolocation) return;
-
-    const effRadius = Math.max(5, shop.geofenceRadius || 15);
-    const exitBuf = Math.min(12, Math.max(4, Math.round(effRadius * 0.5)));
 
     const watchId = navigator.geolocation.watchPosition(
       async (pos) => {
@@ -1023,6 +1046,16 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           }
         }
 
+        const smoothed = gpsSmootherRef.current.addSample({
+          latitude: lat,
+          longitude: lng,
+          accuracy: acc,
+          timestampMs: Date.now(),
+        });
+        const sLat = smoothed.latitude;
+        const sLng = smoothed.longitude;
+        const sAcc = smoothed.accuracy;
+
         gpsDisabledSinceRef.current = null;
         setGpsLostAlert(null);
         setGpsError("");
@@ -1030,21 +1063,24 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         const dist =
           shop.latitude !== null && shop.longitude !== null
-            ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
+            ? Math.round(haversineDistanceMeters(sLat, sLng, shop.latitude, shop.longitude))
             : null;
-        setGpsStatus({ lat, lng, accuracy: acc, distanceMeters: dist, updatedAt: Date.now() });
+        setGpsStatus({ lat: sLat, lng: sLng, accuracy: sAcc, distanceMeters: dist, updatedAt: Date.now() });
 
         if (!autoWatchEnabled || !shop.autoGeofenceEnabled || dist === null) {
           return;
         }
 
-        if (!activeSession && shop.isOpen && !manualCheckoutPaused && acc <= 85 && dist <= effRadius) {
+        const geoEval = evaluateShopGeofence(dist, sAcc, shop.geofenceRadius || 15);
+
+        if (!activeSession && shop.isOpen && !manualCheckoutPaused && geoEval.insideForCheckIn) {
+          exitTrackerRef.current.recordInside();
           try {
             await employeeAutoAttendanceApi(token, {
               action: "AUTO_CHECKIN",
-              latitude: lat,
-              longitude: lng,
-              accuracy: acc,
+              latitude: sLat,
+              longitude: sLng,
+              accuracy: sAcc,
               passive: true,
               allowAfterManualOut: allowAfterManualOutNow,
             });
@@ -1065,13 +1101,18 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           } catch {
             // ignore transient throttle/duplicate/manual-out pause
           }
-        } else if (activeSession && acc <= 120 && dist > effRadius + exitBuf) {
+        } else if (activeSession && geoEval.outsideForCheckOut) {
+          const exitCheck = exitTrackerRef.current.recordOutside(Date.now());
+          if (!exitCheck.confirmed) {
+            return;
+          }
+          exitTrackerRef.current.reset();
           try {
             await employeeAutoAttendanceApi(token, {
               action: "AUTO_CHECKOUT",
-              latitude: lat,
-              longitude: lng,
-              accuracy: acc,
+              latitude: sLat,
+              longitude: sLng,
+              accuracy: sAcc,
             });
             const msg =
               lang === "bn"
@@ -1090,10 +1131,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           } catch {
             // ignore
           }
+        } else if (activeSession && !geoEval.outsideForCheckOut) {
+          exitTrackerRef.current.recordInside();
         }
       },
       (geoErr) => {
-        if (activeSessionRef.current && (geoErr.code === 1 || geoErr.code === 2)) {
+        // Only treat PERMISSION_DENIED (1) or actual hardware GPS OFF as GPS_DISABLED.
+        // Momentary indoor POSITION_UNAVAILABLE (2) MUST NOT freeze the shift timer when GPS switch is ON.
+        const hwDisabled = isNativeLocationEnabled() === false;
+        if (activeSessionRef.current && (geoErr.code === 1 || hwDisabled)) {
           if (!gpsDisabledSinceRef.current) {
             gpsDisabledSinceRef.current = Date.now();
           }
@@ -1101,6 +1147,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             lang === "bn"
               ? "ডিউটি চলাকালীন লোকেশন/GPS বন্ধ বা ব্লক করা হয়েছে!"
               : "Location/GPS was disabled or revoked during active duty!"
+          );
+        } else if (geoErr.code === 2) {
+          setGpsError(
+            lang === "bn"
+              ? "ঘরের ভেতরে GPS সিগন্যাল সাময়িকভাবে দুর্বল — পুনরায় সংযোগ হচ্ছে..."
+              : "Weak indoor GPS signal — reacquiring..."
           );
         }
       },
@@ -1188,10 +1240,6 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           // ignore
         }
       }
-      if (!gpsDisabled && gpsDisabledSinceRef.current !== null) {
-        // Watch error fired earlier; keep grace timer ticking unless resolved by a valid fix
-        gpsDisabled = true;
-      }
 
       if (gpsDisabled) {
         if (!gpsDisabledSinceRef.current) {
@@ -1215,6 +1263,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               : "Location (GPS) was turned off — auto checked out at last verified time and Owner alerted."
           );
         }
+      } else {
+        // Hardware GPS is enabled & permission not denied — clear any lingering alert immediately
+        if (gpsDisabledSinceRef.current !== null) {
+          gpsDisabledSinceRef.current = null;
+        }
+        setGpsLostAlert((prev) => (prev?.kind === "GPS_DISABLED" ? null : prev));
       }
     };
 
@@ -1324,6 +1378,15 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     let didCheckIn = false;
     let didCheckOut = false;
     for (const ev of events) {
+      // Ignore stale queued AUTO_CHECKOUT events that predate the current active shift
+      if (
+        ev.action === "AUTO_CHECKOUT" &&
+        activeSessionRef.current &&
+        typeof ev.timestampMs === "number" &&
+        ev.timestampMs < activeSessionRef.current.checkInMs
+      ) {
+        continue;
+      }
       try {
         const mappedReason =
           ev.reason === "GPS_DISABLED_CHECKOUT"
@@ -1562,7 +1625,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
             navigator.geolocation.getCurrentPosition(resolve, reject, {
               enableHighAccuracy: true,
-              timeout: 10000,
+              timeout: 15000,
               maximumAge: 8000,
             });
           }).catch(() => null);
@@ -2350,23 +2413,31 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
                 <MapPin className="w-4 h-4" />
                 <span>{lang === "bn" ? "স্মার্ট GPS জিওফেন্স উপস্থিতি" : "Smart GPS Geofence Attendance"}</span>
-                {gpsStatus && gpsStatus.distanceMeters !== null && (
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                      gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
-                        ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
-                        : "bg-amber-500/15 text-amber-500"
-                    }`}
-                  >
-                    {gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15)
-                      ? lang === "bn"
-                        ? "দোকানের ভিতরে"
-                        : "Inside Shop"
-                      : lang === "bn"
-                        ? "দোকানের বাইরে"
-                        : "Outside Shop"}
-                  </span>
-                )}
+                {gpsStatus && gpsStatus.distanceMeters !== null && (() => {
+                  const geoEval = evaluateShopGeofence(
+                    gpsStatus.distanceMeters,
+                    gpsStatus.accuracy,
+                    shop.geofenceRadius || 15
+                  );
+                  const isInside = geoEval.insideForCheckIn || gpsStatus.distanceMeters <= Math.max(5, shop.geofenceRadius || 15);
+                  return (
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                        isInside
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-[#34D399]"
+                          : "bg-amber-500/15 text-amber-500"
+                      }`}
+                    >
+                      {isInside
+                        ? lang === "bn"
+                          ? "দোকানের ভিতরে"
+                          : "Inside Shop"
+                        : lang === "bn"
+                          ? "দোকানের বাইরে"
+                          : "Outside Shop"}
+                    </span>
+                  );
+                })()}
                 {shop.latitude !== null && shop.longitude !== null && shop.autoGeofenceEnabled && (
                   <span
                     className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
@@ -2404,19 +2475,42 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
                 {shop.latitude !== null && shop.longitude !== null
                   ? lang === "bn"
-                    ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। আপনার লোকেশন ও অ্যাকিউরেসি (Check-In ≤85m, Check-Out ≤120m) যাচাই করে স্বয়ংক্রিয় হাজিরা চলে; শুধু ম্যানুয়াল Check-Out করলে অটো Check-In বন্ধ থাকে।`
-                    : `Shop geofence radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Auto Check-In (≤85m acc) & Check-Out (≤120m acc) stay active unless you manually Check Out.`
+                    ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। ইনডোর সিগন্যাল স্মুথিং ও ৩-দফা যাচাই সক্রিয় (Check-In ≤65m, Check-Out ≤45m অ্যাকিউরেসি)।`
+                    : `Shop radius: ${Math.max(5, shop.geofenceRadius || 15)}m. Indoor GPS smoothing & 3-sample exit confirmation active (Check-In ≤65m, Exit ≤45m acc).`
                   : lang === "bn"
                     ? "মালিক এখনো দোকানের GPS লোকেশন সেট করেননি—সেট করলে স্বয়ংক্রিয় হাজিরা কাজ করবে।"
                     : "Owner has not configured Shop GPS coordinates yet."}
               </p>
-              {gpsStatus && (
-                <div className="text-xs font-mono-tabular text-slate-500">
-                  {lang === "bn" ? "দূরত্ব:" : "Distance:"}{" "}
-                  <strong>{gpsStatus.distanceMeters !== null ? `${gpsStatus.distanceMeters}m` : "N/A"}</strong> · Accuracy:{" "}
-                  {gpsStatus.accuracy}m · {formatTimeDhaka(gpsStatus.updatedAt, lang, nf)}
-                </div>
-              )}
+              {gpsStatus && (() => {
+                const sig = classifyGpsSignal(gpsStatus.accuracy);
+                const sigLabel =
+                  sig === "GOOD"
+                    ? lang === "bn"
+                      ? "ভালো সিগন্যাল"
+                      : "Strong"
+                    : sig === "FAIR"
+                      ? lang === "bn"
+                        ? "মাঝারি সিগন্যাল"
+                        : "Fair"
+                      : lang === "bn"
+                        ? "দুর্বল সিগন্যাল"
+                        : "Weak";
+                const sigColor =
+                  sig === "GOOD"
+                    ? "text-emerald-600 dark:text-[#34D399]"
+                    : sig === "FAIR"
+                      ? "text-amber-500"
+                      : "text-rose-500";
+                return (
+                  <div className="text-xs font-mono-tabular text-slate-500">
+                    {lang === "bn" ? "দূরত্ব:" : "Distance:"}{" "}
+                    <strong>{gpsStatus.distanceMeters !== null ? `${gpsStatus.distanceMeters}m` : "N/A"}</strong> ·{" "}
+                    {lang === "bn" ? "অ্যাকিউরেসি:" : "Acc:"} {gpsStatus.accuracy}m (
+                    <span className={`font-sans font-bold ${sigColor}`}>{sigLabel}</span>) ·{" "}
+                    {formatTimeDhaka(gpsStatus.updatedAt, lang, nf)}
+                  </div>
+                );
+              })()}
               {gpsError && <div className="text-xs text-rose-500">{gpsError}</div>}
               <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
                 <Info className="w-3.5 h-3.5 shrink-0" />

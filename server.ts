@@ -1750,7 +1750,8 @@ async function startServer() {
           return;
         }
         verifiedDist = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
-        const allowedDist = Math.max(15, (shop.geofenceRadius || 15) + 5);
+        const accAllowance = acc <= 65 ? Math.min(20, Math.round(acc * 0.35)) : 0;
+        const allowedDist = Math.max(15, (shop.geofenceRadius || 15) + 5 + accAllowance);
         if (verifiedDist > allowedDist) {
           recordAudit(
             db,
@@ -1901,7 +1902,7 @@ async function startServer() {
           res.status(409).json({ error: "Shop is currently CLOSED." });
           return;
         }
-        if (accuracy > 85) {
+        if (accuracy > 65) {
           res.status(400).json({ error: `Passive GPS accuracy too weak (${Math.round(accuracy)}m).` });
           return;
         }
@@ -1921,9 +1922,11 @@ async function startServer() {
           return;
         }
       }
-      if (distanceMeters > radius) {
+      const checkInAllowance = accuracy <= 65 ? Math.min(20, Math.round(accuracy * 0.35)) : 0;
+      const allowedCheckInDist = radius + checkInAllowance;
+      if (distanceMeters > allowedCheckInDist) {
         res.status(403).json({
-          error: `Outside shop geofence (${distanceMeters}m away, permitted ${radius}m).`,
+          error: `Outside shop geofence (${distanceMeters}m away, permitted ${allowedCheckInDist}m).`,
           distanceMeters,
         });
         return;
@@ -1999,6 +2002,10 @@ async function startServer() {
     // AUTO_CHECKOUT
     if (!activeLog) {
       res.json({ ok: true, isCheckedIn: false, distanceMeters });
+      return;
+    }
+    if (!isAntiCheatExit && accuracy > 60) {
+      res.status(400).json({ error: `GPS accuracy too weak (${Math.round(accuracy)}m) to confirm shop exit.`, distanceMeters });
       return;
     }
     if (!isAntiCheatExit && distanceMeters <= radius) {

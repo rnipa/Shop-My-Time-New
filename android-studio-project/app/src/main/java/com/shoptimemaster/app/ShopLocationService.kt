@@ -396,14 +396,15 @@ class ShopLocationService : Service() {
 
         if (isDuty) {
             consecutiveInsideCount = 0
-            if (loc.accuracy > 120f) {
+            if (loc.accuracy > 50f) {
                 updateStickyNotification()
                 return
             }
 
-            if (distM > radiusM + exitBuffer) {
+            val exitUncertainty = min(25, (loc.accuracy * 0.6f).roundToInt())
+            if (distM - exitUncertainty > radiusM + exitBuffer) {
                 consecutiveOutsideCount++
-                if (consecutiveOutsideCount >= 2) {
+                if (consecutiveOutsideCount >= 3) {
                     consecutiveOutsideCount = 0
                     recordPendingEvent("AUTO_CHECKOUT", loc, distM)
                     showGeofenceAlertNotification(
@@ -429,9 +430,10 @@ class ShopLocationService : Service() {
 
         // Standby arrival watch mode (only active when NOT manually checked out & shop is open)
         consecutiveOutsideCount = 0
-        if (loc.accuracy <= 85f && distM <= radiusM) {
+        val checkInAllowance = if (loc.accuracy <= 65f) min(20, (loc.accuracy * 0.35f).roundToInt()) else 0
+        if (loc.accuracy <= 65f && distM <= radiusM + checkInAllowance) {
             consecutiveInsideCount++
-            if (loc.accuracy <= 35f || consecutiveInsideCount >= 2) {
+            if (loc.accuracy <= 30f || consecutiveInsideCount >= 2) {
                 consecutiveInsideCount = 0
                 val nowMs = System.currentTimeMillis()
                 recordPendingEvent("AUTO_CHECKIN", loc, distM, nowMs)
