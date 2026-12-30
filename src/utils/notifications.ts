@@ -597,6 +597,22 @@ export function getSystemNotificationPermission(): NotificationPermission | "uns
   return Notification.permission;
 }
 
+export function vibrateDevice(pattern: number[]): void {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function getVibrationPattern(severity: AlertSeverity): number[] {
+  if (severity === "urgent") return [450, 140, 450, 140, 450, 140, 450];
+  if (severity === "warning") return [280, 100, 280];
+  return [150, 70, 150];
+}
+
 /**
  * Dispatches an OS / Chrome Top Notification Bar notification via ServiceWorkerRegistration.showNotification
  * (required on Chrome Android) or AndroidBridge (inside APK), plus in-app alert banner & optional sound/vibrate.
@@ -646,31 +662,22 @@ export async function triggerSystemNotification(params: {
   const audioPrefs = getAlertAudioPrefs();
   const quietNow = isWithinQuietHours(audioPrefs);
   const bypassQuiet = severity === "urgent" || force;
+  const vibPattern = getVibrationPattern(severity);
 
   const bridge = getAndroidBridge();
   if (bridge && typeof bridge.showNotification === "function") {
     try {
-      const shown = bridge.showNotification(title, body, severity, Boolean(requireInteraction || severity === "urgent"));
+      const shown = bridge.showNotification(
+        title,
+        body,
+        severity,
+        Boolean(requireInteraction || severity === "urgent")
+      );
       if (audioPrefs.soundEnabled && (!quietNow || bypassQuiet)) {
         playAlertTone(severity, audioPrefs.soundProfile);
       }
-      if (
-        audioPrefs.vibrationEnabled &&
-        (!quietNow || bypassQuiet) &&
-        typeof navigator !== "undefined" &&
-        "vibrate" in navigator
-      ) {
-        try {
-          navigator.vibrate(
-            severity === "urgent"
-              ? [280, 90, 280, 90, 280]
-              : severity === "warning"
-                ? [220, 80, 220]
-                : [140, 70, 140]
-          );
-        } catch {
-          // ignore
-        }
+      if (audioPrefs.vibrationEnabled && (!quietNow || bypassQuiet)) {
+        vibrateDevice(vibPattern);
       }
       if (shown) {
         return { osShown: true };
@@ -683,23 +690,8 @@ export async function triggerSystemNotification(params: {
   if (audioPrefs.soundEnabled && (!quietNow || bypassQuiet)) {
     playAlertTone(severity, audioPrefs.soundProfile);
   }
-  if (
-    audioPrefs.vibrationEnabled &&
-    (!quietNow || bypassQuiet) &&
-    typeof navigator !== "undefined" &&
-    "vibrate" in navigator
-  ) {
-    try {
-      navigator.vibrate(
-        severity === "urgent"
-          ? [280, 90, 280, 90, 280]
-          : severity === "warning"
-            ? [220, 80, 220]
-            : [140, 70, 140]
-      );
-    } catch {
-      // ignore
-    }
+  if (audioPrefs.vibrationEnabled && (!quietNow || bypassQuiet)) {
+    vibrateDevice(vibPattern);
   }
 
   if (typeof window === "undefined" || !("Notification" in window)) {
@@ -717,12 +709,7 @@ export async function triggerSystemNotification(params: {
     tag: tag || `stm-${type}`,
     renotify: true,
     requireInteraction: requireInteraction || severity === "urgent",
-    vibrate:
-      audioPrefs.vibrationEnabled && (!quietNow || bypassQuiet)
-        ? severity === "urgent"
-          ? [260, 80, 260, 80, 260]
-          : [180, 90, 180]
-        : undefined,
+    vibrate: audioPrefs.vibrationEnabled && (!quietNow || bypassQuiet) ? vibPattern : undefined,
     data: { url: "/" },
   };
 

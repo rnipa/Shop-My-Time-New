@@ -1,23 +1,100 @@
-import React, { useEffect, useState } from "react";
-import { Download, ExternalLink, PackageCheck, Smartphone, WifiOff, X } from "lucide-react";
-import { useOnlineStatus, usePWAInstall } from "../hooks/usePWAInstall";
+import React, { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Download, ExternalLink, PackageCheck, RefreshCw, Smartphone, WifiOff, X } from "lucide-react";
+import { triggerNetworkRecheck, useOnlineStatus, usePWAInstall } from "../hooks/usePWAInstall";
 import { LanguageCode } from "../types/domain";
+import { triggerSystemNotification } from "../utils/notifications";
 
 export const OfflineIndicator: React.FC<{ lang: LanguageCode }> = ({ lang }) => {
   const isOnline = useOnlineStatus();
-  if (isOnline) return null;
+  const prevOnlineRef = useRef<boolean | null>(null);
+  const lastOfflineAlertAtRef = useRef<number>(0);
+  const [showBackOnline, setShowBackOnline] = useState(false);
+
+  useEffect(() => {
+    const prev = prevOnlineRef.current;
+    prevOnlineRef.current = isOnline;
+
+    if (!isOnline) {
+      setShowBackOnline(false);
+      const now = Date.now();
+      if (now - lastOfflineAlertAtRef.current > 60_000) {
+        lastOfflineAlertAtRef.current = now;
+        void triggerSystemNotification({
+          title:
+            lang === "bn"
+              ? "ইন্টারনেট সংযোগ নেই (No Internet)"
+              : "No Internet Connection",
+          body:
+            lang === "bn"
+              ? "Wi-Fi বা মোবাইল ডেটা চালু করুন। সংযোগ না থাকায় লাইভ ক্লাউড সিঙ্ক স্থগিত রয়েছে।"
+              : "Turn on Wi-Fi or mobile data. Live cloud sync is paused until you reconnect.",
+          type: "SYSTEM",
+          severity: "warning",
+          tag: "stm-no-internet",
+          force: true,
+        });
+      }
+      return;
+    }
+
+    if (prev === false && isOnline) {
+      setShowBackOnline(true);
+      void triggerSystemNotification({
+        title:
+          lang === "bn"
+            ? "ইন্টারনেট সংযোগ ফিরে এসেছে"
+            : "Internet Connection Restored",
+        body:
+          lang === "bn"
+            ? "লাইভ ক্লাউড সিঙ্ক ও অ্যালার্ট আবার সচল হয়েছে।"
+            : "Live cloud sync and notifications are active again.",
+        type: "SYSTEM",
+        severity: "success",
+        tag: "stm-back-online",
+        force: true,
+      });
+      const timer = window.setTimeout(() => setShowBackOnline(false), 3500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOnline, lang]);
+
+  if (isOnline && !showBackOnline) return null;
+
+  if (isOnline && showBackOnline) {
+    return (
+      <div
+        role="status"
+        className="sticky top-0 z-[70] bg-emerald-600 border-b border-emerald-700 px-4 pb-2.5 pt-[calc(0.625rem+var(--stm-safe-top))] text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-md no-print"
+      >
+        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <span className="text-center leading-snug">
+          {lang === "bn"
+            ? "ইন্টারনেট সংযোগ ফিরে এসেছে — লাইভ সিঙ্ক চালু!"
+            : "Internet restored — live cloud sync active!"}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
       role="alert"
-      className="sticky top-0 z-[70] bg-rose-600 border-b border-rose-700 px-4 pb-2.5 pt-[calc(0.625rem+var(--stm-safe-top))] text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-md no-print"
+      className="sticky top-0 z-[70] bg-rose-600 border-b border-rose-700 px-4 pb-2.5 pt-[calc(0.625rem+var(--stm-safe-top))] text-xs font-semibold text-white flex flex-wrap items-center justify-center gap-2 shadow-md no-print"
     >
-      <WifiOff className="w-4 h-4 shrink-0" />
+      <WifiOff className="w-4 h-4 shrink-0 animate-pulse" />
       <span className="text-center leading-snug">
         {lang === "bn"
           ? "ইন্টারনেট সংযোগ নেই (No Internet) — Wi-Fi বা মোবাইল ডেটা চালু করুন; লাইভ সিঙ্ক বন্ধ আছে।"
           : "No Internet Connection — Turn on Wi-Fi or mobile data; live cloud sync is paused."}
       </span>
+      <button
+        type="button"
+        onClick={triggerNetworkRecheck}
+        className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
+      >
+        <RefreshCw className="w-3 h-3" />
+        <span>{lang === "bn" ? "আবার চেষ্টা" : "Retry"}</span>
+      </button>
     </div>
   );
 };

@@ -633,7 +633,51 @@ function runAutoShiftProtection(
       continue;
     }
 
-    // 3. Stale / Abandoned Shift Auto-Close (3h without verified GPS heartbeat)
+    // 3. Mandatory 3-Hour Continuous Shift Face Verification Auto-Stop (+ 5 min grace)
+    const faceBaselineMs = Math.max(log.checkInMs, log.lastFaceVerifiedMs || 0);
+    const faceLimitMs = 3 * 60 * 60 * 1000;
+    const faceGraceMs = 5 * 60 * 1000;
+    if (nowMs - faceBaselineMs >= faceLimitMs + faceGraceMs) {
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, faceBaselineMs + faceLimitMs));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.integrityFlags = extractIntegrityFlagsFromNotes(
+        log.notes,
+        [...(log.integrityFlags || []), "INACTIVITY_TIMEOUT"]
+      );
+      log.notes = appendIntegrityFlagToNotes(
+        `${log.notes ? `${log.notes} · ` : ""}৩ ঘণ্টা একটানা শিফট ও ফেস ভেরিফিকেশন না করায় অটো চেক-আউট`,
+        "INACTIVITY_TIMEOUT"
+      );
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(`${log.employeeName} (৩ ঘণ্টা ফেস যাচাই হয়নি)`);
+      recordAudit(
+        db,
+        {
+          action: "ANTI_CHEAT_INACTIVITY_TIMEOUT",
+          actorId: shop.ownerId,
+          actorName: "Anti-Cheat Guard",
+          actorRole: "ADMIN",
+          targetName: log.employeeName,
+          detail: `Auto-closed ${log.employeeName} at ${new Date(outMs).toISOString()} after 3h+5m without face verification.`,
+        },
+        shop.id
+      );
+      continue;
+    }
+
+    // 4. Stale / Abandoned Shift Auto-Close (3h without verified GPS heartbeat)
     // Note: Do NOT close active shifts after 20 min because Android WebView suspends JS timers
     // when minimized inside the shop while the native duty service keeps running.
     // Shift-end, shop-close, real GEOFENCE_EXIT, GPS_DISABLED, MOCK_GPS, and 3h face check still govern active shifts.
@@ -3170,7 +3214,9 @@ export const localShopEngine = {
         const dist = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
         activeLog.distanceMeters = dist;
         const radius = Math.max(5, shop.geofenceRadius || 15);
-        if (shop.autoGeofenceEnabled && acc <= 120 && dist > radius + 8) {
+        const exitBuf = Math.min(12, Math.max(5, Math.round(radius * 0.5)));
+        const exitMargin = Math.min(18, Math.round(acc * 0.4));
+        if (shop.autoGeofenceEnabled && acc <= 65 && dist - exitMargin > radius + exitBuf) {
           const outMs = Math.max(now, activeLog.checkInMs + 1000);
           const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
           activeLog.checkOutMs = outMs;
@@ -3190,6 +3236,7 @@ export const localShopEngine = {
         activeLog.distanceMeters = Math.max(0, Math.round(input.distanceMeters));
       }
       if (input?.presenceVerified) {
+        activeLog.lastFaceVerifiedMs = now;
         const methodLabel =
           input.verificationMethod === "FALLBACK_GPS" ? "GPS + পিন চেক" : "লাইভ ফেস + GPS যাচাই";
         activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${methodLabel} সম্পন্ন`;

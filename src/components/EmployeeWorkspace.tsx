@@ -26,6 +26,8 @@ import {
   Unlock,
   UserCheck,
   Wallet,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react";
 import { User, onAuthStateChanged } from "firebase/auth";
@@ -99,6 +101,7 @@ import {
   classifyGpsSignal,
   evaluateShopGeofence,
 } from "../utils/gpsFilter";
+import { triggerNetworkRecheck, useOnlineStatus } from "../hooks/usePWAInstall";
 
 type EmpTab = "ATTENDANCE" | "WALLET" | "REQUESTS";
 
@@ -189,19 +192,25 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const lastValidGpsAtRef = useRef<number>(Date.now());
   const gpsDisabledSinceRef = useRef<number | null>(null);
   const antiCheatCheckoutLockRef = useRef<boolean>(false);
-  const gpsSmootherRef = useRef<GpsSmoother>(new GpsSmoother(5, 90_000));
+  const gpsSmootherRef = useRef<GpsSmoother>(new GpsSmoother(4, 45_000));
   const exitTrackerRef = useRef<ExitConfirmationTracker>(new ExitConfirmationTracker());
+  const isOnline = useOnlineStatus();
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(() =>
+    getSystemNotificationPermission()
+  );
+  const lastGpsAlertAtRef = useRef<{ kind: string; atMs: number }>({ kind: "", atMs: 0 });
 
   // 3-Hour Continuous Shift-ON Guard & Live Face Verification
   const INACTIVITY_LIMIT_MS = 3 * 60 * 60 * 1000;
   const PRESENCE_GRACE_SEC = 300;
   const lastActivityStorageKey = `stm_last_face_check_${shop.id}_${currentUser.id}`;
+  const faceChallengeStorageKey = `stm_face_challenge_${shop.id}_${currentUser.id}`;
   const [lastActivityAtMs, setLastActivityAtMs] = useState<number>(() => {
     try {
       const raw = Number(localStorage.getItem(`stm_last_face_check_${shop.id}_${currentUser.id}`) || 0);
-      return Number.isFinite(raw) && raw > 0 ? raw : Date.now();
+      return Number.isFinite(raw) && raw > 0 && raw <= Date.now() ? raw : 0;
     } catch {
-      return Date.now();
+      return 0;
     }
   });
   const lastActivityAtRef = useRef<number>(lastActivityAtMs);
@@ -210,9 +219,17 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const hasLegacyFace = isLegacyFaceDescriptor(currentUser.faceDescriptor);
   const hasEnrolledFace = hasNeuralFace || hasLegacyFace;
   const [presenceChallenge, setPresenceChallenge] = useState<{
+    sessionId: string;
     triggeredAtMs: number;
     remainingSec: number;
   } | null>(null);
+  const presenceChallengeRef = useRef<{
+    sessionId: string;
+    triggeredAtMs: number;
+    remainingSec: number;
+  } | null>(null);
+  presenceChallengeRef.current = presenceChallenge;
+  const lastFaceRemindAtRef = useRef<number>(0);
   const [manualFaceModalOpen, setManualFaceModalOpen] = useState(false);
   const presenceCheckoutLockRef = useRef<boolean>(false);
   const manualOutStorageKey = `stm_manual_out_pause_${shop.id}_${currentUser.id}`;
@@ -265,8 +282,10 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   }, []);
 
   useEffect(() => {
-    if (getSystemNotificationPermission() === "default") {
-      void requestSystemNotificationPermission();
+    const perm = getSystemNotificationPermission();
+    setNotifPerm(perm);
+    if (perm === "default") {
+      void requestSystemNotificationPermission().then((next) => setNotifPerm(next));
     }
   }, []);
 
@@ -893,7 +912,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
           if (!autoAction && autoWatchEnabled && shop.autoGeofenceEnabled && dist !== null && geoEval) {
             if (activeSessionRef.current && geoEval.outsideForCheckOut) {
-              const exitCheck = exitTrackerRef.current.recordOutside(Date.now());
+              const isClearlyFar = dist > geoEval.checkOutThresholdMeters + Math.max(25, sAcc);
+              const exitCheck = exitTrackerRef.current.recordOutside(Date.now(), isClearlyFar);
               if (exitCheck.confirmed) {
                 autoAction = "AUTO_CHECKOUT";
                 exitTrackerRef.current.reset();
@@ -937,6 +957,10 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 setLocalManualOutDate("");
                 setManualOutResumedAtMs(ts);
               }
+              if (autoAction === "AUTO_CHECKOUT") {
+                gpsSmootherRef.current.reset();
+                exitTrackerRef.current.reset();
+              }
               const msg =
                 autoAction === "AUTO_CHECKIN"
                   ? lang === "bn"
@@ -975,10 +999,36 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         },
         (err) => {
           setBusy(false);
-          setGpsError(
-            err.message ||
-              (lang === "bn" ? "লোকেশন পাওয়া যায়নি—অনুমতি পরীক্ষা করুন।" : "Location unavailable—check permissions.")
-          );
+          const msg =
+            err.code === 1
+              ? lang === "bn"
+                ? "লোকেশন পারমিশন বন্ধ আছে — সেটিংস থেকে Allow করুন।"
+                : "Location permission denied — enable it in settings."
+              : err.message ||
+                (lang === "bn" ? "লোকেশন পাওয়া যায়নি—অনুমতি পরীক্ষা করুন।" : "Location unavailable—check permissions.");
+          setGpsError(msg);
+          if (err.code === 1 || err.code === 2) {
+            const now = Date.now();
+            if (lastGpsAlertAtRef.current.kind !== `ERR_${err.code}` || now - lastGpsAlertAtRef.current.atMs > 60_000) {
+              lastGpsAlertAtRef.current = { kind: `ERR_${err.code}`, atMs: now };
+              void triggerSystemNotification({
+                title:
+                  err.code === 1
+                    ? lang === "bn"
+                      ? "📍 লোকেশন পারমিশন বন্ধ!"
+                      : "📍 Location Permission Denied!"
+                    : lang === "bn"
+                      ? "📍 GPS সিগন্যাল/লোকেশন বন্ধ!"
+                      : "📍 GPS Signal / Location Unavailable!",
+                body: msg,
+                type: "SYSTEM",
+                severity: err.code === 1 ? "urgent" : "warning",
+                tag: "stm-location-alert",
+                requireInteraction: err.code === 1,
+                force: true,
+              });
+            }
+          }
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
       );
@@ -1003,167 +1053,235 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
   // Foreground geofence + Anti-Cheat continuous watcher (active during standby OR active shift)
   useEffect(() => {
+    const hasActiveShift = Boolean(activeSession?.id);
     const shouldWatch =
-      Boolean(activeSession) ||
+      hasActiveShift ||
       (autoWatchEnabled && shop.autoGeofenceEnabled && shop.latitude !== null && shop.longitude !== null);
     if (!shouldWatch) {
       return;
     }
     if (!navigator.geolocation) return;
 
-    const watchId = navigator.geolocation.watchPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const acc = Math.round(pos.coords.accuracy);
-        const sampleCheck = validateGpsSample(
-          lat,
-          lng,
-          acc,
-          pos.timestamp || Date.now(),
-          pos.coords.speed
-        );
+    let geoActionLock = false;
+    const handlePosition = async (pos: GeolocationPosition) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const acc = Math.round(pos.coords.accuracy);
+      const sampleCheck = validateGpsSample(
+        lat,
+        lng,
+        acc,
+        pos.timestamp || Date.now(),
+        pos.coords.speed
+      );
 
-        if (!sampleCheck.valid) {
-          if (sampleCheck.reason === "MOCK_GPS") {
-            setGpsError(sampleCheck.message || "Mock GPS detected");
-            if (activeSessionRef.current) {
-              setGpsLostAlert({
-                kind: "MOCK_GPS",
-                message:
-                  lang === "bn"
-                    ? "ফেক/মক GPS শনাক্ত! শিফট বন্ধ হচ্ছে।"
-                    : "Fake/Mock GPS detected! Closing shift.",
-                remainingSec: 0,
-              });
-              void triggerAntiCheatAutoCheckout(
-                "MOCK_GPS",
+      if (!sampleCheck.valid) {
+        if (sampleCheck.reason === "MOCK_GPS") {
+          setGpsError(sampleCheck.message || "Mock GPS detected");
+          if (activeSessionRef.current) {
+            setGpsLostAlert({
+              kind: "MOCK_GPS",
+              message:
                 lang === "bn"
-                  ? "ফেক/মক GPS ব্যবহার করায় আপনার শিফট অটো চেক-আউট হয়েছে ও মালিককে জানানো হয়েছে।"
-                  : "Mock GPS detected — shift auto checked out and Owner alerted."
-              );
-            }
-            return;
+                  ? "ফেক/মক GPS শনাক্ত! শিফট বন্ধ হচ্ছে।"
+                  : "Fake/Mock GPS detected! Closing shift.",
+              remainingSec: 0,
+            });
+            void triggerAntiCheatAutoCheckout(
+              "MOCK_GPS",
+              lang === "bn"
+                ? "ফেক/মক GPS ব্যবহার করায় আপনার শিফট অটো চেক-আউট হয়েছে ও মালিককে জানানো হয়েছে।"
+                : "Mock GPS detected — shift auto checked out and Owner alerted."
+            );
           }
-          if (sampleCheck.reason === "GPS_TELEPORT") {
-            setGpsError(sampleCheck.message || "GPS teleport ignored");
-            return;
-          }
-        }
-
-        const smoothed = gpsSmootherRef.current.addSample({
-          latitude: lat,
-          longitude: lng,
-          accuracy: acc,
-          timestampMs: Date.now(),
-        });
-        const sLat = smoothed.latitude;
-        const sLng = smoothed.longitude;
-        const sAcc = smoothed.accuracy;
-
-        gpsDisabledSinceRef.current = null;
-        setGpsLostAlert(null);
-        setGpsError("");
-        lastValidGpsAtRef.current = Date.now();
-
-        const dist =
-          shop.latitude !== null && shop.longitude !== null
-            ? Math.round(haversineDistanceMeters(sLat, sLng, shop.latitude, shop.longitude))
-            : null;
-        setGpsStatus({ lat: sLat, lng: sLng, accuracy: sAcc, distanceMeters: dist, updatedAt: Date.now() });
-
-        if (!autoWatchEnabled || !shop.autoGeofenceEnabled || dist === null) {
           return;
         }
-
-        const geoEval = evaluateShopGeofence(dist, sAcc, shop.geofenceRadius || 15);
-
-        if (!activeSession && shop.isOpen && !manualCheckoutPaused && geoEval.insideForCheckIn) {
-          exitTrackerRef.current.recordInside();
-          try {
-            await employeeAutoAttendanceApi(token, {
-              action: "AUTO_CHECKIN",
-              latitude: sLat,
-              longitude: sLng,
-              accuracy: sAcc,
-              passive: true,
-              allowAfterManualOut: allowAfterManualOutNow,
-            });
-            const msg =
-              lang === "bn"
-                ? `দোকানের সীমানায় প্রবেশ (${dist}m) — অটো Check-In সম্পন্ন!`
-                : `Entered shop geofence (${dist}m) — Auto Checked In!`;
-            onToast(msg);
-            void triggerSystemNotification({
-              title: lang === "bn" ? "দোকানে প্রবেশ — অটো Check-In" : "Entered Shop Geofence",
-              body: msg,
-              type: "GPS_ARRIVAL",
-              severity: "success",
-              force: true,
-            });
-            await onRefresh();
-            void syncToCloudNow().catch(() => undefined);
-          } catch {
-            // ignore transient throttle/duplicate/manual-out pause
-          }
-        } else if (activeSession && geoEval.outsideForCheckOut) {
-          const exitCheck = exitTrackerRef.current.recordOutside(Date.now());
-          if (!exitCheck.confirmed) {
-            return;
-          }
-          exitTrackerRef.current.reset();
-          try {
-            await employeeAutoAttendanceApi(token, {
-              action: "AUTO_CHECKOUT",
-              latitude: sLat,
-              longitude: sLng,
-              accuracy: sAcc,
-            });
-            const msg =
-              lang === "bn"
-                ? `দোকান থেকে প্রস্থান (${dist}m) — অটো Check-Out সম্পন্ন!`
-                : `Left shop geofence (${dist}m) — Auto Checked Out!`;
-            onToast(msg);
-            void triggerSystemNotification({
-              title: lang === "bn" ? "দোকান থেকে প্রস্থান — অটো Check-Out" : "Left Shop Geofence",
-              body: msg,
-              type: "GPS_DEPARTURE",
-              severity: "warning",
-              force: true,
-            });
-            await onRefresh();
-            void syncToCloudNow().catch(() => undefined);
-          } catch {
-            // ignore
-          }
-        } else if (activeSession && !geoEval.outsideForCheckOut) {
-          exitTrackerRef.current.recordInside();
+        if (sampleCheck.reason === "GPS_TELEPORT") {
+          setGpsError(sampleCheck.message || "GPS teleport ignored");
+          return;
         }
-      },
-      (geoErr) => {
-        // Only treat PERMISSION_DENIED (1) or actual hardware GPS OFF as GPS_DISABLED.
-        // Momentary indoor POSITION_UNAVAILABLE (2) MUST NOT freeze the shift timer when GPS switch is ON.
-        const hwDisabled = isNativeLocationEnabled() === false;
-        if (activeSessionRef.current && (geoErr.code === 1 || hwDisabled)) {
-          if (!gpsDisabledSinceRef.current) {
-            gpsDisabledSinceRef.current = Date.now();
-          }
-          setGpsError(
+      }
+
+      // If worker jumped cleanly to a much farther/closer accurate location (> 2x radius + 20m),
+      // drop stale indoor samples immediately so smoothing never pins them to the old spot.
+      const effRadius = Math.max(5, shop.geofenceRadius || 15);
+      const rawDist =
+        shop.latitude !== null && shop.longitude !== null
+          ? Math.round(haversineDistanceMeters(lat, lng, shop.latitude, shop.longitude))
+          : null;
+      const prevStatus = gpsStatusRef.current;
+      if (
+        acc <= 50 &&
+        rawDist !== null &&
+        prevStatus?.distanceMeters !== null &&
+        prevStatus?.distanceMeters !== undefined &&
+        Math.abs(rawDist - prevStatus.distanceMeters) > Math.max(30, effRadius * 2)
+      ) {
+        gpsSmootherRef.current.reset();
+      }
+
+      const smoothed = gpsSmootherRef.current.addSample({
+        latitude: lat,
+        longitude: lng,
+        accuracy: acc,
+        timestampMs: Date.now(),
+      });
+      const sLat = smoothed.latitude;
+      const sLng = smoothed.longitude;
+      const sAcc = smoothed.accuracy;
+
+      gpsDisabledSinceRef.current = null;
+      setGpsLostAlert(null);
+      setGpsError("");
+      lastValidGpsAtRef.current = Date.now();
+      if (lastGpsAlertAtRef.current.kind === "GPS_OFF" || lastGpsAlertAtRef.current.kind.startsWith("ERR_")) {
+        lastGpsAlertAtRef.current = { kind: "OK", atMs: Date.now() };
+      }
+
+      const dist =
+        shop.latitude !== null && shop.longitude !== null
+          ? Math.round(haversineDistanceMeters(sLat, sLng, shop.latitude, shop.longitude))
+          : null;
+      setGpsStatus({ lat: sLat, lng: sLng, accuracy: sAcc, distanceMeters: dist, updatedAt: Date.now() });
+
+      if (!autoWatchEnabled || !shop.autoGeofenceEnabled || dist === null || geoActionLock) {
+        return;
+      }
+
+      const geoEval = evaluateShopGeofence(dist, sAcc, effRadius);
+      const curSession = activeSessionRef.current;
+
+      if (!curSession && shop.isOpen && !manualCheckoutPaused && geoEval.insideForCheckIn) {
+        exitTrackerRef.current.recordInside();
+        geoActionLock = true;
+        try {
+          await employeeAutoAttendanceApi(token, {
+            action: "AUTO_CHECKIN",
+            latitude: sLat,
+            longitude: sLng,
+            accuracy: sAcc,
+            passive: true,
+            allowAfterManualOut: allowAfterManualOutNow,
+          });
+          const msg =
             lang === "bn"
-              ? "ডিউটি চলাকালীন লোকেশন/GPS বন্ধ বা ব্লক করা হয়েছে!"
-              : "Location/GPS was disabled or revoked during active duty!"
-          );
-        } else if (geoErr.code === 2) {
-          setGpsError(
-            lang === "bn"
-              ? "ঘরের ভেতরে GPS সিগন্যাল সাময়িকভাবে দুর্বল — পুনরায় সংযোগ হচ্ছে..."
-              : "Weak indoor GPS signal — reacquiring..."
-          );
+              ? `দোকানের সীমানায় প্রবেশ (${dist}m) — অটো Check-In সম্পন্ন!`
+              : `Entered shop geofence (${dist}m) — Auto Checked In!`;
+          onToast(msg);
+          void triggerSystemNotification({
+            title: lang === "bn" ? "দোকানে প্রবেশ — অটো Check-In" : "Entered Shop Geofence",
+            body: msg,
+            type: "GPS_ARRIVAL",
+            severity: "success",
+            force: true,
+          });
+          await onRefresh();
+          void syncToCloudNow().catch(() => undefined);
+        } catch {
+          // ignore transient throttle/duplicate/manual-out pause
+        } finally {
+          geoActionLock = false;
         }
-      },
-      { enableHighAccuracy: true, maximumAge: 10000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
+      } else if (curSession && geoEval.outsideForCheckOut) {
+        const isClearlyFar = dist > geoEval.checkOutThresholdMeters + Math.max(25, sAcc);
+        const exitCheck = exitTrackerRef.current.recordOutside(Date.now(), isClearlyFar);
+        if (!exitCheck.confirmed) {
+          return;
+        }
+        exitTrackerRef.current.reset();
+        geoActionLock = true;
+        try {
+          await employeeAutoAttendanceApi(token, {
+            action: "AUTO_CHECKOUT",
+            latitude: sLat,
+            longitude: sLng,
+            accuracy: sAcc,
+          });
+          gpsSmootherRef.current.reset();
+          const msg =
+            lang === "bn"
+              ? `দোকান থেকে প্রস্থান (${dist}m) — অটো Check-Out সম্পন্ন!`
+              : `Left shop geofence (${dist}m) — Auto Checked Out!`;
+          onToast(msg);
+          void triggerSystemNotification({
+            title: lang === "bn" ? "দোকান থেকে প্রস্থান — অটো Check-Out" : "Left Shop Geofence",
+            body: msg,
+            type: "GPS_DEPARTURE",
+            severity: "warning",
+            force: true,
+          });
+          await onRefresh();
+          void syncToCloudNow().catch(() => undefined);
+        } catch {
+          // ignore
+        } finally {
+          geoActionLock = false;
+        }
+      } else if (curSession && !geoEval.outsideForCheckOut) {
+        exitTrackerRef.current.recordInside();
+      }
+    };
+
+    const handleGeoError = (geoErr: GeolocationPositionError) => {
+      // Only treat PERMISSION_DENIED (1) or actual hardware GPS OFF as GPS_DISABLED.
+      const hwDisabled = isNativeLocationEnabled() === false;
+      if (geoErr.code === 1 || hwDisabled) {
+        if (activeSessionRef.current && !gpsDisabledSinceRef.current) {
+          gpsDisabledSinceRef.current = Date.now();
+        }
+        const msg =
+          geoErr.code === 1
+            ? lang === "bn"
+              ? "লোকেশন পারমিশন বন্ধ বা ব্লক করা হয়েছে! অটো হাজিরা কাজ করবে না।"
+              : "Location permission was denied or revoked! Auto-attendance paused."
+            : lang === "bn"
+              ? "ফোনের লোকেশন (GPS) বন্ধ আছে! দয়া করে লোকেশন চালু করুন।"
+              : "Phone Location (GPS) is OFF! Please enable Location.";
+        setGpsError(msg);
+        const now = Date.now();
+        if (lastGpsAlertAtRef.current.kind !== "GPS_OFF" || now - lastGpsAlertAtRef.current.atMs > 60_000) {
+          lastGpsAlertAtRef.current = { kind: "GPS_OFF", atMs: now };
+          void triggerSystemNotification({
+            title:
+              lang === "bn"
+                ? "📍 লোকেশন (GPS) সতর্কতা!"
+                : "📍 Location (GPS) Alert!",
+            body: msg,
+            type: "SYSTEM",
+            severity: "urgent",
+            tag: "stm-location-alert",
+            requireInteraction: true,
+            force: true,
+          });
+        }
+      } else if (geoErr.code === 2) {
+        setGpsError(
+          lang === "bn"
+            ? "ঘরের ভেতরে GPS সিগন্যাল সাময়িকভাবে দুর্বল — পুনরায় সংযোগ হচ্ছে..."
+            : "Weak indoor GPS signal — reacquiring..."
+        );
+      }
+    };
+
+    const watchId = navigator.geolocation.watchPosition(handlePosition, handleGeoError, {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+    });
+
+    // Polling fallback every 15s because Android WebView watchPosition can silently stall
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      navigator.geolocation.getCurrentPosition(handlePosition, handleGeoError, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 4000,
+      });
+    }, 15_000);
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      window.clearInterval(pollTimer);
+    };
   }, [
     autoWatchEnabled,
     shop.isOpen,
@@ -1173,7 +1291,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     shop.latitude,
     shop.longitude,
     shop.geofenceRadius,
-    activeSession,
+    activeSession?.id,
     token,
     lang,
     onRefresh,
@@ -1252,14 +1370,31 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         }
         const elapsedSec = Math.floor((Date.now() - gpsDisabledSinceRef.current) / 1000);
         const remainingSec = Math.max(0, 45 - elapsedSec);
+        const alertText =
+          lang === "bn"
+            ? `লোকেশন (GPS) বন্ধ আছে! টাইমার স্থগিত — ${remainingSec} সেকেন্ডের মধ্যে চালু না করলে অটো চেক-আউট হয়ে যাবে।`
+            : `Location (GPS) is OFF! Timer paused — enable within ${remainingSec}s or shift will auto check-out.`;
         setGpsLostAlert({
           kind: "GPS_DISABLED",
-          message:
-            lang === "bn"
-              ? `লোকেশন (GPS) বন্ধ আছে! টাইমার স্থগিত — ${remainingSec} সেকেন্ডের মধ্যে চালু না করলে অটো চেক-আউট হয়ে যাবে।`
-              : `Location (GPS) is OFF! Timer paused — enable within ${remainingSec}s or shift will auto check-out.`,
+          message: alertText,
           remainingSec,
         });
+        const now = Date.now();
+        if (lastGpsAlertAtRef.current.kind !== "GPS_OFF" || now - lastGpsAlertAtRef.current.atMs > 30_000) {
+          lastGpsAlertAtRef.current = { kind: "GPS_OFF", atMs: now };
+          void triggerSystemNotification({
+            title:
+              lang === "bn"
+                ? "📍 লোকেশন (GPS) বন্ধ — ডিউটি স্থগিত!"
+                : "📍 Location (GPS) OFF — Duty Paused!",
+            body: alertText,
+            type: "SYSTEM",
+            severity: "urgent",
+            tag: "stm-location-alert",
+            requireInteraction: true,
+            force: true,
+          });
+        }
         if (remainingSec <= 0) {
           void triggerAntiCheatAutoCheckout(
             "GPS_DISABLED",
@@ -1272,6 +1407,21 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         // Hardware GPS is enabled & permission not denied — clear any lingering alert immediately
         if (gpsDisabledSinceRef.current !== null) {
           gpsDisabledSinceRef.current = null;
+          lastGpsAlertAtRef.current = { kind: "OK", atMs: Date.now() };
+          void triggerSystemNotification({
+            title:
+              lang === "bn"
+                ? "📍 লোকেশন (GPS) আবার চালু হয়েছে"
+                : "📍 Location (GPS) Restored",
+            body:
+              lang === "bn"
+                ? "শিফট ট্র্যাকিং ও জিওফেন্স সুরক্ষা আবার স্বাভাবিক হয়েছে।"
+                : "Shift tracking and geofence protection are active again.",
+            type: "SYSTEM",
+            severity: "success",
+            tag: "stm-location-restored",
+            force: true,
+          });
         }
         setGpsLostAlert((prev) => (prev?.kind === "GPS_DISABLED" ? null : prev));
       }
@@ -1282,99 +1432,236 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     return () => window.clearInterval(timer);
   }, [activeSession?.id, lang, triggerAntiCheatAutoCheckout]);
 
-  // 3-Hour Continuous Shift-ON Verification Tracker (only reset by Face + GPS verification or new shift)
+  // Helper: compute strict 3h face verification baseline for a session (NEVER falls back to Date.now())
+  const getFaceBaselineMs = useCallback(
+    (session: { checkInMs: number; lastFaceVerifiedMs?: number }) => {
+      const now = Date.now();
+      const stored = lastActivityAtRef.current;
+      const validStored =
+        Number.isFinite(stored) && stored >= session.checkInMs && stored <= now ? stored : 0;
+      const serverFace =
+        typeof session.lastFaceVerifiedMs === "number" &&
+        session.lastFaceVerifiedMs >= session.checkInMs &&
+        session.lastFaceVerifiedMs <= now
+          ? session.lastFaceVerifiedMs
+          : 0;
+      return Math.max(session.checkInMs, serverFace, validStored);
+    },
+    []
+  );
+
+  // 3-Hour Continuous Shift-ON Verification Tracker (persisted across reload/sleep; NEVER reset by GPS/clicks)
   useEffect(() => {
     if (!activeSession) {
+      presenceChallengeRef.current = null;
       setPresenceChallenge(null);
       presenceCheckoutLockRef.current = false;
+      try {
+        localStorage.removeItem(faceChallengeStorageKey);
+      } catch {
+        // ignore
+      }
       return;
     }
+
     presenceCheckoutLockRef.current = false;
-    if (lastActivityAtRef.current < activeSession.checkInMs) {
-      const resetTs = activeSession.checkInMs;
-      lastActivityAtRef.current = resetTs;
-      setLastActivityAtMs(resetTs);
+    const baseline = getFaceBaselineMs(activeSession);
+    if (lastActivityAtRef.current !== baseline) {
+      lastActivityAtRef.current = baseline;
+      setLastActivityAtMs(baseline);
       try {
-        localStorage.setItem(lastActivityStorageKey, String(resetTs));
+        localStorage.setItem(lastActivityStorageKey, String(baseline));
       } catch {
         // ignore
       }
     }
-  }, [activeSession?.id, activeSession?.checkInMs, lastActivityStorageKey]);
 
-  useEffect(() => {
-    if (!activeSession) return;
-    const checkContinuousShift = () => {
-      const cur = activeSessionRef.current;
-      if (!cur) return;
-      const now = Date.now();
-      const baseline = Math.max(cur.checkInMs, lastActivityAtRef.current);
-      if (!presenceChallenge) {
-        if (now - baseline >= INACTIVITY_LIMIT_MS) {
-          setPresenceChallenge({ triggeredAtMs: now, remainingSec: PRESENCE_GRACE_SEC });
+    // Restore persisted active challenge for this exact session so reopening the app can't reset grace timer
+    try {
+      const raw = localStorage.getItem(faceChallengeStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { sessionId?: string; triggeredAtMs?: number };
+        if (
+          parsed &&
+          parsed.sessionId === activeSession.id &&
+          typeof parsed.triggeredAtMs === "number" &&
+          parsed.triggeredAtMs >= activeSession.checkInMs
+        ) {
+          const remaining = Math.max(
+            0,
+            PRESENCE_GRACE_SEC - Math.floor((Date.now() - parsed.triggeredAtMs) / 1000)
+          );
+          const restored = {
+            sessionId: activeSession.id,
+            triggeredAtMs: parsed.triggeredAtMs,
+            remainingSec: remaining,
+          };
+          presenceChallengeRef.current = restored;
+          setPresenceChallenge(restored);
+        } else {
+          localStorage.removeItem(faceChallengeStorageKey);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [
+    activeSession?.id,
+    activeSession?.checkInMs,
+    activeSession?.lastFaceVerifiedMs,
+    lastActivityStorageKey,
+    faceChallengeStorageKey,
+    getFaceBaselineMs,
+  ]);
+
+  const checkContinuousShiftNow = useCallback(() => {
+    const cur = activeSessionRef.current;
+    if (!cur) return;
+
+    const now = Date.now();
+    const baseline = getFaceBaselineMs(cur);
+    const totalLimitMs = INACTIVITY_LIMIT_MS + PRESENCE_GRACE_SEC * 1000;
+    const elapsedMs = now - baseline;
+
+    const fireAutoCheckout = () => {
+      if (presenceCheckoutLockRef.current) return;
+      presenceCheckoutLockRef.current = true;
+      const freezeCap = Math.max(cur.checkInMs + 1000, Math.min(now, baseline + INACTIVITY_LIMIT_MS));
+      try {
+        localStorage.removeItem(faceChallengeStorageKey);
+      } catch {
+        // ignore
+      }
+      void employeeAutoAttendanceApi(token, {
+        action: "AUTO_CHECKOUT",
+        reason: "INACTIVITY_TIMEOUT",
+        latitude: 0,
+        longitude: 0,
+        accuracy: 0,
+        eventTimestampMs: freezeCap,
+      })
+        .then(async () => {
+          presenceChallengeRef.current = null;
+          setPresenceChallenge(null);
+          const doneMsg =
+            lang === "bn"
+              ? "৩ ঘণ্টা পর লাইভ ফেস যাচাই না করায় আপনার ডিউটি টাইম স্বয়ংক্রিয়ভাবে বন্ধ করা হয়েছে।"
+              : "Your duty timer was automatically stopped after 3 hours without live face verification.";
+          onToast(doneMsg);
           void triggerSystemNotification({
             title:
               lang === "bn"
-                ? `📸 লাইভ ফেস যাচাই প্রয়োজন (৩ ঘণ্টা পূর্ণ) — ${shop.name}`
-                : `📸 Live Face Check Required (3h Reached) — ${shop.name}`,
-            body:
-              lang === "bn"
-                ? "একটানা ৩ ঘণ্টা ডিউটি টাইম চালু রয়েছে। ৫ মিনিটের মধ্যে লাইভ ফেস ও দোকানের GPS যাচাই করুন।"
-                : "Your shift has been continuously ON for 3 hours. Verify your live face & shop GPS within 5 minutes.",
+                ? `⛔ ডিউটি অটো বন্ধ হয়েছে — ${shop.name}`
+                : `⛔ Duty Auto-Stopped — ${shop.name}`,
+            body: doneMsg,
             type: "SYSTEM",
             severity: "urgent",
+            tag: "stm-3h-autostop",
             requireInteraction: true,
             force: true,
           });
-        }
+          await onRefresh();
+          void syncToCloudNow().catch(() => undefined);
+        })
+        .catch(() => {
+          presenceCheckoutLockRef.current = false;
+        });
+    };
+
+    // Case 1: Already past 3h + 5m grace (even if app slept or reopened at 4+ hours) -> STOP IMMEDIATELY!
+    if (elapsedMs >= totalLimitMs) {
+      fireAutoCheckout();
+      return;
+    }
+
+    // Case 2: Reached 3h continuous ON -> freeze timer, persist challenge, alert + vibrate + repeat every 60s
+    if (elapsedMs >= INACTIVITY_LIMIT_MS) {
+      const existing = presenceChallengeRef.current;
+      const triggeredAtMs =
+        existing && existing.sessionId === cur.id
+          ? existing.triggeredAtMs
+          : Math.min(now, baseline + INACTIVITY_LIMIT_MS);
+      const remaining = Math.max(
+        0,
+        PRESENCE_GRACE_SEC - Math.floor((now - triggeredAtMs) / 1000)
+      );
+
+      if (remaining <= 0) {
+        fireAutoCheckout();
         return;
       }
 
-      const elapsedGrace = Math.floor((now - presenceChallenge.triggeredAtMs) / 1000);
-      const remaining = Math.max(0, PRESENCE_GRACE_SEC - elapsedGrace);
-      setPresenceChallenge((prev) => (prev ? { ...prev, remainingSec: remaining } : null));
-
-      if (remaining <= 0 && !presenceCheckoutLockRef.current) {
-        presenceCheckoutLockRef.current = true;
-        const freezeCap = Math.max(cur.checkInMs + 1000, baseline);
-        void employeeAutoAttendanceApi(token, {
-          action: "AUTO_CHECKOUT",
-          reason: "INACTIVITY_TIMEOUT",
-          latitude: 0,
-          longitude: 0,
-          accuracy: 0,
-          eventTimestampMs: freezeCap,
-        })
-          .then(async () => {
-            setPresenceChallenge(null);
-            onToast(
-              lang === "bn"
-                ? "৩ ঘণ্টা নিষ্ক্রিয়তা ও ফেস যাচাই না করায় শিফট অটো চেক-আউট হয়েছে।"
-                : "Auto checked out after 3h inactivity without face verification."
-            );
-            await onRefresh();
-            void syncToCloudNow().catch(() => undefined);
-          })
-          .catch(() => {
-            presenceCheckoutLockRef.current = false;
-          });
+      const nextChallenge = { sessionId: cur.id, triggeredAtMs, remainingSec: remaining };
+      if (!existing || existing.sessionId !== cur.id) {
+        try {
+          localStorage.setItem(
+            faceChallengeStorageKey,
+            JSON.stringify({ sessionId: cur.id, triggeredAtMs })
+          );
+        } catch {
+          // ignore
+        }
       }
-    };
+      if (
+        !existing ||
+        existing.sessionId !== cur.id ||
+        existing.remainingSec !== remaining
+      ) {
+        presenceChallengeRef.current = nextChallenge;
+        setPresenceChallenge(nextChallenge);
+      }
 
-    const timer = window.setInterval(checkContinuousShift, 3000);
-    return () => window.clearInterval(timer);
+      // Send urgent top-bar OS alert + strong vibration immediately and remind every 60s
+      if (!existing || existing.sessionId !== cur.id || now - lastFaceRemindAtRef.current >= 60_000) {
+        lastFaceRemindAtRef.current = now;
+        const minsLeft = Math.floor(remaining / 60);
+        const secsLeft = String(remaining % 60).padStart(2, "0");
+        void triggerSystemNotification({
+          title:
+            lang === "bn"
+              ? `📸 ফেস যাচাই করুন (৩ ঘণ্টা পূর্ণ) — ${minsLeft}:${secsLeft} বাকি`
+              : `📸 Verify Face Now (3h Reached) — ${minsLeft}:${secsLeft} left`,
+          body:
+            lang === "bn"
+              ? "একটানা ৩ ঘণ্টা ডিউটি টাইম চালু রয়েছে। সময় শেষ হওয়ার আগে লাইভ ফেস যাচাই না করলে টাইমার অটো বন্ধ হয়ে যাবে!"
+              : "Shift has been ON for 3 continuous hours. Verify live face before time runs out or duty auto-stops!",
+          type: "SYSTEM",
+          severity: "urgent",
+          tag: "stm-3h-face-check",
+          requireInteraction: true,
+          force: true,
+        });
+      }
+    }
   }, [
-    activeSession?.id,
-    presenceChallenge,
     INACTIVITY_LIMIT_MS,
     PRESENCE_GRACE_SEC,
+    faceChallengeStorageKey,
+    getFaceBaselineMs,
+    token,
     lang,
     shop.name,
-    token,
     onToast,
     onRefresh,
     syncToCloudNow,
   ]);
+
+  useEffect(() => {
+    if (!activeSession?.id) return;
+    // Run immediately on shift start / reopen, then tick cleanly every 1s (NO state dependency loop!)
+    checkContinuousShiftNow();
+    const timer = window.setInterval(checkContinuousShiftNow, 1000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        checkContinuousShiftNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [activeSession?.id, checkContinuousShiftNow]);
 
   // Native Foreground Service sync + 90s verified GPS heartbeat + minimize/resume protection
   const drainNativeEvents = useCallback(async () => {
@@ -1668,9 +1955,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         lastValidGpsAtRef.current = ts;
         lastActivityAtRef.current = ts;
         setLastActivityAtMs(ts);
+        presenceChallengeRef.current = null;
         setPresenceChallenge(null);
+        lastFaceRemindAtRef.current = 0;
+        exitTrackerRef.current.reset();
         try {
           localStorage.removeItem(manualOutStorageKey);
+          localStorage.removeItem(faceChallengeStorageKey);
           localStorage.setItem(manualOutResumeKey, String(ts));
           localStorage.setItem(lastActivityStorageKey, String(ts));
         } catch {
@@ -1680,9 +1971,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         setManualOutResumedAtMs(ts);
       } else {
         const dStr = getDhakaDateParts(Date.now()).dateStr;
+        presenceChallengeRef.current = null;
+        setPresenceChallenge(null);
+        gpsSmootherRef.current.reset();
+        exitTrackerRef.current.reset();
         try {
           localStorage.setItem(manualOutStorageKey, dStr);
           localStorage.removeItem(manualOutResumeKey);
+          localStorage.removeItem(faceChallengeStorageKey);
         } catch {
           // ignore
         }
@@ -2413,7 +2709,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             {activeSession && (
               <span className="font-mono-tabular text-slate-500">
                 {(() => {
-                  const baseline = Math.max(activeSession.checkInMs, lastActivityAtMs);
+                  const baseline = getFaceBaselineMs(activeSession);
                   const remainMins = Math.max(
                     0,
                     Math.ceil((INACTIVITY_LIMIT_MS - Math.max(0, nowMs - baseline)) / 60000)
@@ -2530,7 +2826,64 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   </div>
                 );
               })()}
-              {gpsError && <div className="text-xs text-rose-500">{gpsError}</div>}
+              {gpsError && <div className="text-xs text-rose-500 font-semibold">{gpsError}</div>}
+              {/* Live Connectivity, GPS & Notification Bar Alert Status Chips */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={triggerNetworkRecheck}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                    isOnline
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-[#34D399]"
+                      : "border-rose-500/45 bg-rose-500/15 text-rose-600 dark:text-rose-400 animate-pulse"
+                  }`}
+                >
+                  {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                  <span>
+                    {isOnline
+                      ? lang === "bn" ? "ইন্টারনেট চালু" : "Online"
+                      : lang === "bn" ? "ইন্টারনেট নেই" : "No Internet"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runGpsCheck()}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                    !gpsError && !gpsLostAlert
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-[#34D399]"
+                      : "border-rose-500/45 bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                  }`}
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>
+                    {!gpsError && !gpsLostAlert
+                      ? lang === "bn" ? "লোকেশন অ্যালার্ট সক্রিয়" : "GPS Alert Active"
+                      : lang === "bn" ? "লোকেশন সমস্যা" : "GPS Issue"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (notifPerm !== "granted") {
+                      void requestSystemNotificationPermission().then((next) => setNotifPerm(next));
+                    } else {
+                      setNotifOpen(true);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                    notifPerm === "granted"
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-[#34D399]"
+                      : "border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  }`}
+                >
+                  <Bell className="w-3 h-3" />
+                  <span>
+                    {notifPerm === "granted"
+                      ? lang === "bn" ? "নোটিফিকেশন বার চালু" : "Alerts ON"
+                      : lang === "bn" ? "নোটিফিকেশন চালু করুন" : "Enable Alerts"}
+                  </span>
+                </button>
+              </div>
               <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
                 <Info className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -3207,11 +3560,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           const ts = Date.now();
           lastActivityAtRef.current = ts;
           lastValidGpsAtRef.current = ts;
+          lastFaceRemindAtRef.current = 0;
           setLastActivityAtMs(ts);
+          presenceChallengeRef.current = null;
           setPresenceChallenge(null);
           setManualFaceModalOpen(false);
           try {
             localStorage.setItem(lastActivityStorageKey, String(ts));
+            localStorage.removeItem(faceChallengeStorageKey);
           } catch {
             // ignore
           }

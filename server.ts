@@ -2160,7 +2160,9 @@ async function startServer() {
         const dist = Math.round(haversineMeters(lat, lng, shop.latitude, shop.longitude));
         activeLog.distanceMeters = dist;
         const radius = Math.max(5, shop.geofenceRadius || 15);
-        if (shop.autoGeofenceEnabled && acc <= 120 && dist > radius + 8) {
+        const exitBuf = Math.min(12, Math.max(5, Math.round(radius * 0.5)));
+        const exitMargin = Math.min(18, Math.round(acc * 0.4));
+        if (shop.autoGeofenceEnabled && acc <= 65 && dist - exitMargin > radius + exitBuf) {
           const outMs = Math.max(now, activeLog.checkInMs + 1000);
           const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
           activeLog.checkOutMs = outMs;
@@ -2184,6 +2186,7 @@ async function startServer() {
         }
       }
       if (body.presenceVerified) {
+        activeLog.lastFaceVerifiedMs = now;
         const methodLabel =
           body.verificationMethod === "FALLBACK_GPS" ? "GPS + পিন চেক" : "লাইভ ফেস + GPS যাচাই";
         activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${methodLabel} সম্পন্ন`;

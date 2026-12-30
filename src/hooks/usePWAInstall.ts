@@ -36,33 +36,126 @@ function checkIsEmbeddedIframe(): boolean {
   }
 }
 
-import { isNativeNetworkAvailable } from "../utils/antiCheat";
+import { isNativeNetworkAvailable, isStandaloneLoopbackApp } from "../utils/antiCheat";
+
+async function probeRealInternet(timeoutMs = 4000): Promise<boolean> {
+  if (typeof window === "undefined") return true;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+  if (isNativeNetworkAvailable() === false) return false;
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    if (isStandaloneLoopbackApp()) {
+      // Inside standalone APK loopback (127.0.0.1), ping lightweight public endpoint in no-cors mode
+      // so "Wi-Fi connected with NO internet" is accurately caught.
+      await fetch(`https://www.gstatic.com/generate_204?t=${Date.now()}`, {
+        method: "GET",
+        mode: "no-cors",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      return true;
+    }
+    const res = await fetch(`/api/v2/time?t=${Date.now()}`, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    // Any HTTP response means the network path to the app server is alive
+    return res.status > 0;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 export function useOnlineStatus(): boolean {
-  const computeOnline = () => {
+  const computeFastOnline = () => {
     const browserOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
     const nativeOnline = isNativeNetworkAvailable();
     if (nativeOnline === false) return false;
     return browserOnline;
   };
 
-  const [isOnline, setIsOnline] = useState(computeOnline);
+  const [isOnline, setIsOnline] = useState(computeFastOnline);
 
   useEffect(() => {
-    const syncStatus = () => setIsOnline(computeOnline());
-    window.addEventListener("online", syncStatus);
-    window.addEventListener("offline", syncStatus);
-    document.addEventListener("visibilitychange", syncStatus);
-    const interval = window.setInterval(syncStatus, 4000);
+    let active = true;
+    let failCount = 0;
+    let probing = false;
+
+    const runProbe = async (immediateFail = false) => {
+      if (!active || probing) return;
+      const fast = computeFastOnline();
+      if (!fast) {
+        failCount = 2;
+        if (active) setIsOnline(false);
+        return;
+      }
+      probing = true;
+      try {
+        const reachable = await probeRealInternet();
+        if (!active) return;
+        if (reachable) {
+          failCount = 0;
+          setIsOnline(true);
+        } else {
+          failCount += 1;
+          if (immediateFail || failCount >= 2) {
+            setIsOnline(false);
+          }
+        }
+      } finally {
+        probing = false;
+      }
+    };
+
+    const handleOnline = () => {
+      void runProbe(false);
+    };
+    const handleOffline = () => {
+      failCount = 2;
+      setIsOnline(false);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runProbe(false);
+      }
+    };
+    const handleManualRetry = () => {
+      void runProbe(true);
+    };
+
+    void runProbe(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("stm-recheck-network", handleManualRetry);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" || !computeFastOnline()) {
+        void runProbe(false);
+      }
+    }, 10_000);
+
     return () => {
-      window.removeEventListener("online", syncStatus);
-      window.removeEventListener("offline", syncStatus);
-      document.removeEventListener("visibilitychange", syncStatus);
+      active = false;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("stm-recheck-network", handleManualRetry);
       window.clearInterval(interval);
     };
   }, []);
 
   return isOnline;
+}
+
+export function triggerNetworkRecheck(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("stm-recheck-network"));
+  }
 }
 
 export function usePWAInstall() {

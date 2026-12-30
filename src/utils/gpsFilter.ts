@@ -25,14 +25,14 @@ export interface GeofenceEvaluation {
 }
 
 export const CHECKIN_MAX_ACCURACY_M = 65;
-export const PASSIVE_CHECKOUT_MAX_ACCURACY_M = 45;
-export const CONSECUTIVE_OUTSIDE_REQUIRED = 3;
-export const OUTSIDE_CONFIRM_WINDOW_MS = 30_000;
+export const PASSIVE_CHECKOUT_MAX_ACCURACY_M = 60;
+export const CONSECUTIVE_OUTSIDE_REQUIRED = 2;
+export const OUTSIDE_CONFIRM_WINDOW_MS = 18_000;
 
 export function classifyGpsSignal(accuracyMeters: number): GpsSignalQuality {
   if (!Number.isFinite(accuracyMeters) || accuracyMeters <= 0) return "POOR";
   if (accuracyMeters <= 20) return "GOOD";
-  if (accuracyMeters <= 45) return "FAIR";
+  if (accuracyMeters <= 50) return "FAIR";
   return "POOR";
 }
 
@@ -52,10 +52,11 @@ export function evaluateShopGeofence(
 ): GeofenceEvaluation {
   const effRadius = Math.max(5, shopRadiusMeters || 15);
   const acc = Number.isFinite(accuracyMeters) && accuracyMeters > 0 ? accuracyMeters : 999;
-  const exitBuf = Math.min(12, Math.max(5, Math.round(effRadius * 0.5)));
+  const exitBuf = Math.min(12, Math.max(5, Math.round(effRadius * 0.45)));
   const checkInAllowance = acc <= CHECKIN_MAX_ACCURACY_M ? getCheckInToleranceMeters(acc) : 0;
   const checkInAllowedMeters = effRadius + checkInAllowance;
-  const exitUncertaintyMargin = Math.min(25, Math.round(acc * 0.6));
+  // Balanced uncertainty margin so budget Android phones (25-45m acc) reliably auto check-out when leaving
+  const exitUncertaintyMargin = Math.min(18, Math.round(acc * 0.4));
   const checkOutThresholdMeters = effRadius + exitBuf;
 
   return {
@@ -78,7 +79,7 @@ export class GpsSmoother {
   private readonly maxSamples: number;
   private readonly maxAgeMs: number;
 
-  constructor(maxSamples = 5, maxAgeMs = 90_000) {
+  constructor(maxSamples = 4, maxAgeMs = 45_000) {
     this.maxSamples = maxSamples;
     this.maxAgeMs = maxAgeMs;
   }
@@ -123,9 +124,9 @@ export class GpsSmoother {
 
     for (const s of this.samples) {
       const clampedAcc = Math.max(4, s.accuracy);
-      // Slight recency boost so movement updates quickly while stationary jitter averages out
+      // Stronger recency boost so leaving/entering the shop updates promptly while stationary jitter averages out
       const ageSec = Math.max(0, (Date.now() - s.timestampMs) / 1000);
-      const recency = 1 / (1 + ageSec / 60);
+      const recency = 1 / (1 + ageSec / 25);
       const w = recency / (clampedAcc * clampedAcc);
       weightSum += w;
       latSum += s.latitude * w;
@@ -152,7 +153,7 @@ export class GpsSmoother {
 
 /**
  * Tracks consecutive outside-shop confirmations so a single noisy indoor GPS jump
- * cannot falsely trigger AUTO_CHECKOUT.
+ * cannot falsely trigger AUTO_CHECKOUT, while clear departures confirm promptly.
  */
 export class ExitConfirmationTracker {
   private count = 0;
@@ -167,7 +168,10 @@ export class ExitConfirmationTracker {
     this.reset();
   }
 
-  recordOutside(nowMs = Date.now()): {
+  recordOutside(
+    nowMs = Date.now(),
+    isClearlyFar = false
+  ): {
     confirmed: boolean;
     count: number;
     elapsedMs: number;
@@ -184,8 +188,9 @@ export class ExitConfirmationTracker {
     }
     const elapsedMs = Math.max(0, nowMs - this.firstOutsideAtMs);
     const confirmed =
-      this.count >= CONSECUTIVE_OUTSIDE_REQUIRED &&
-      elapsedMs >= OUTSIDE_CONFIRM_WINDOW_MS;
+      (isClearlyFar && this.count >= 2) ||
+      (this.count >= CONSECUTIVE_OUTSIDE_REQUIRED &&
+        elapsedMs >= OUTSIDE_CONFIRM_WINDOW_MS);
     return { confirmed, count: this.count, elapsedMs };
   }
 }

@@ -6,6 +6,7 @@ import {
   isNativeLocationMocked,
   validateGpsSample,
 } from "../utils/antiCheat";
+import { triggerSystemNotification } from "../utils/notifications";
 
 type GateState =
   | "CHECKING"
@@ -234,6 +235,72 @@ export const LocationGateOverlay: React.FC<LocationGateOverlayProps> = ({
       }
     };
   }, [gateState, verifyLocationAccess]);
+
+  const lastAlertedGateRef = useRef<GateState | "">("");
+  const lastAlertedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (gateState === "CHECKING" || gateState === "UNSUPPORTED") return;
+    if (gateState === "GRANTED") {
+      if (
+        lastAlertedGateRef.current === "GPS_OFF" ||
+        lastAlertedGateRef.current === "PERMISSION_DENIED" ||
+        lastAlertedGateRef.current === "MOCK_DETECTED"
+      ) {
+        lastAlertedGateRef.current = "GRANTED";
+        void triggerSystemNotification({
+          title: lang === "bn" ? "📍 লোকেশন (GPS) সচল হয়েছে" : "📍 Location (GPS) Active",
+          body:
+            lang === "bn"
+              ? "ডিভাইসের লোকেশন সংযোগ স্বাভাবিক হয়েছে।"
+              : "Device location access is now active.",
+          type: "SYSTEM",
+          severity: "success",
+          tag: "stm-location-restored",
+          force: true,
+        });
+      }
+      return;
+    }
+
+    if (
+      gateState === "GPS_OFF" ||
+      gateState === "PERMISSION_DENIED" ||
+      gateState === "MOCK_DETECTED"
+    ) {
+      const now = Date.now();
+      if (lastAlertedGateRef.current !== gateState || now - lastAlertedAtRef.current > 60_000) {
+        lastAlertedGateRef.current = gateState;
+        lastAlertedAtRef.current = now;
+        const title =
+          gateState === "MOCK_DETECTED"
+            ? lang === "bn"
+              ? "🚨 ফেক/মক GPS শনাক্ত!"
+              : "🚨 Mock / Fake GPS Detected!"
+            : gateState === "PERMISSION_DENIED"
+              ? lang === "bn"
+                ? "📍 লোকেশন পারমিশন বন্ধ!"
+                : "📍 Location Permission Blocked!"
+              : lang === "bn"
+                ? "📍 ফোনের লোকেশন (GPS) বন্ধ!"
+                : "📍 Device Location (GPS) is OFF!";
+        const body =
+          detailMsg ||
+          (lang === "bn"
+            ? "সঠিক হাজিরা ও অটো চেক-ইন/আউটের জন্য এখনই লোকেশন চালু করুন।"
+            : "Enable Location now for accurate attendance and geofence tracking.");
+        void triggerSystemNotification({
+          title,
+          body,
+          type: "SYSTEM",
+          severity: "urgent",
+          tag: "stm-location-alert",
+          requireInteraction: true,
+          force: true,
+        });
+      }
+    }
+  }, [gateState, detailMsg, lang]);
 
   if (gateState === "GRANTED") {
     return <>{children}</>;

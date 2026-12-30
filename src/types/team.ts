@@ -145,6 +145,7 @@ export interface TeamAttendanceLog {
   notes?: string;
   adminNote?: string;
   lastVerifiedGpsMs?: number;
+  lastFaceVerifiedMs?: number;
   integrityFlags?: string[];
   createdAt: number;
   updatedAt: number;

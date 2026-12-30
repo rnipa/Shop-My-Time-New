@@ -156,6 +156,7 @@ export interface StoredAttendanceLog {
   notes?: string;
   adminNote?: string;
   lastVerifiedGpsMs?: number;
+  lastFaceVerifiedMs?: number;
   integrityFlags?: string[];
   createdAt: number;
   updatedAt: number;
@@ -767,7 +768,48 @@ export function runServerAutoShiftProtection(
       continue;
     }
 
-    // Only auto-close after 3+ hours without GPS/app heartbeat so minimized indoor shifts
+    // 3. Mandatory 3-Hour Continuous Shift Face Verification Auto-Stop (+ 5 min grace)
+    const faceBaselineMs = Math.max(log.checkInMs, log.lastFaceVerifiedMs || 0);
+    const faceLimitMs = 3 * 60 * 60 * 1000;
+    const faceGraceMs = 5 * 60 * 1000;
+    if (nowMs - faceBaselineMs >= faceLimitMs + faceGraceMs) {
+      const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, faceBaselineMs + faceLimitMs));
+      if (u) {
+        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
+        log.breakMinutes = m.breakMinutes;
+        log.lateMinutes = m.lateMinutes;
+        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+        log.overtimeMinutes = m.overtimeMinutes;
+        u.isCheckedIn = false;
+        u.updatedAt = nowMs;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.integrityFlags = Array.from(new Set([...(log.integrityFlags || []), "INACTIVITY_TIMEOUT"]));
+      log.notes = appendServerIntegrityFlag(
+        `${log.notes ? `${log.notes} · ` : ""}৩ ঘণ্টা একটানা শিফট ও ফেস ভেরিফিকেশন না করায় অটো চেক-আউট`,
+        "INACTIVITY_TIMEOUT"
+      );
+      log.updatedAt = nowMs;
+      changed = true;
+      autoClosedNames.push(`${log.employeeName} (৩ ঘণ্টা ফেস যাচাই হয়নি)`);
+      recordAudit(
+        db,
+        {
+          action: "ANTI_CHEAT_INACTIVITY_TIMEOUT",
+          actorId: shop.ownerId,
+          actorName: "Anti-Cheat Guard",
+          actorRole: "ADMIN",
+          targetName: log.employeeName,
+          detail: `Auto-closed ${log.employeeName} at ${new Date(outMs).toISOString()} after 3h+5m without face verification.`,
+        },
+        shop.id
+      );
+      continue;
+    }
+
+    // 4. Only auto-close after 3+ hours without GPS/app heartbeat so minimized indoor shifts
     // do not prematurely close and reset when the employee reopens the app.
     const isEmployeeInitiated = log.source !== "ADMIN_OVERRIDE" || Boolean(log.lastVerifiedGpsMs);
     const lastVerified = log.lastVerifiedGpsMs || log.updatedAt || log.checkInMs;
