@@ -224,7 +224,7 @@ export const DashboardView: React.FC<{
 
       {/* Main Focal Card + Primary Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-6 animate-stm-fade-up">
+        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-6 animate-stm-fade-up">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -348,7 +348,7 @@ export const DashboardView: React.FC<{
         </div>
 
         {/* Today Quick Statistics */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 flex flex-col justify-between space-y-4 animate-stm-fade-up-d1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 flex flex-col justify-between space-y-4 animate-stm-fade-up-d1">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
             {lang === "bn" ? "আজকের দ্রুত পরিসংখ্যান" : "Today's Quick Stats"}
           </h2>
@@ -406,7 +406,7 @@ export const DashboardView: React.FC<{
 
       {/* Secondary KPI Grid — Working Hours & Money Rate */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-stm-fade-up-d2">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/35">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-1.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/35">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>{dict.estimatedEarningsToday}</span>
             <Wallet className="w-4 h-4 text-emerald-500" />
@@ -448,7 +448,7 @@ export const DashboardView: React.FC<{
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1.5">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-1.5">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>
               {lang === "bn" ? "ঘণ্টাপ্রতি টাকার হার (Money Rate)" : "Hourly Money Rate (৳/hr)"}
@@ -489,7 +489,7 @@ export const DashboardView: React.FC<{
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-2">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-2">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>{dict.monthWorkingHours}</span>
             <span className="font-mono-tabular text-emerald-500 font-semibold">
@@ -507,7 +507,7 @@ export const DashboardView: React.FC<{
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-2">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-2">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>{dict.weeklyTargetProgress}</span>
             <Target className="w-4 h-4 text-emerald-500" />
@@ -523,7 +523,7 @@ export const DashboardView: React.FC<{
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-1">
           <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
             <span>{dict.productivityScore}</span>
             <TrendingUp className="w-4 h-4 text-emerald-500" />
@@ -535,7 +535,7 @@ export const DashboardView: React.FC<{
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-1">
           <div className="text-xs text-zinc-500 dark:text-zinc-400">{dict.currentStreak}</div>
           <div className="text-2xl font-bold font-mono-tabular">
             {formatNumber(currentStreak, nf)} {dict.daysUnit}

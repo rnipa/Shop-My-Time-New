@@ -67,7 +67,7 @@ export const ExitReasonModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 animate-stm-backdrop">
-      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-h-[90vh] overflow-y-auto animate-stm-modal">
+      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5 max-h-[90vh] overflow-y-auto animate-stm-modal">
         <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto sm:hidden" />
         <div>
           <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
@@ -133,7 +133,7 @@ export const ExitReasonModal: React.FC<{
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
               placeholder={lang === "bn" ? "নতুন কারণের নাম..." : "Custom reason name..."}
-              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
             />
             <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
               <input
@@ -170,7 +170,7 @@ export const ExitReasonModal: React.FC<{
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder={dict.optionalNote}
-          className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
         />
 
         <div className="grid grid-cols-2 gap-3 pt-1">
@@ -300,7 +300,7 @@ export const TrackerView: React.FC<{
 
       {/* Live Session Monitor */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5">
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold">
               {lang === "bn" ? "বর্তমান সেশন" : "Live Session"}
@@ -316,7 +316,7 @@ export const TrackerView: React.FC<{
             </span>
           </div>
 
-          <div className="py-5 px-4 text-center rounded-xl bg-zinc-50 dark:bg-[#090D0B] border border-zinc-200/70 dark:border-zinc-800/80 space-y-3">
+          <div className="py-5 px-4 text-center rounded-xl bg-zinc-50 dark:bg-[#0B1120] border border-zinc-200/70 dark:border-zinc-800/80 space-y-3">
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
               {activeSession
                 ? lang === "bn"
@@ -381,7 +381,7 @@ export const TrackerView: React.FC<{
         </div>
 
         {/* GPS Geofence Panel */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Navigation className="w-4 h-4 text-emerald-500" />
@@ -552,7 +552,7 @@ export const TrackerView: React.FC<{
 
       {/* Session Recovery Queue (Never invents exit timestamps!) */}
       {recoverySessions.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/40 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-amber-500/40 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <div className="flex items-center gap-2 text-amber-500 font-semibold text-sm">
             <RefreshCw className="w-4 h-4" />
             <span>
@@ -591,7 +591,7 @@ export const TrackerView: React.FC<{
                       onChange={(e) =>
                         setRecoveryTimes((prev) => ({ ...prev, [rs.id]: e.target.value }))
                       }
-                      className="h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                      className="h-10 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                     />
                     <button
                       type="button"
@@ -617,7 +617,7 @@ export const TrackerView: React.FC<{
       )}
 
       {/* GPS Event Review Queue */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-emerald-500" />

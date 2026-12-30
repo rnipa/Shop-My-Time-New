@@ -179,7 +179,7 @@ export const ManualEntryModal: React.FC<{
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
       <form
         onSubmit={handleSave}
-        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4 max-h-[92vh] overflow-y-auto"
       >
         <h3 className="text-lg font-bold">
           {editingSession
@@ -221,7 +221,7 @@ export const ManualEntryModal: React.FC<{
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
             />
           </div>
           <div className="space-y-1">
@@ -238,7 +238,7 @@ export const ManualEntryModal: React.FC<{
               type="time"
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
             />
           </div>
           <div className="space-y-1">
@@ -255,7 +255,7 @@ export const ManualEntryModal: React.FC<{
               type="time"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
             />
           </div>
         </div>
@@ -266,7 +266,7 @@ export const ManualEntryModal: React.FC<{
             <select
               value={reasonId}
               onChange={(e) => setReasonId(e.target.value)}
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
             >
               {reasons.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -282,7 +282,7 @@ export const ManualEntryModal: React.FC<{
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder={dict.optionalNote}
-          className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+          className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
         />
 
         {editingSession && (
@@ -293,7 +293,7 @@ export const ManualEntryModal: React.FC<{
             placeholder={
               lang === "bn" ? "সংশোধনের কারণ (অডিট লগের জন্য)" : "Reason for correction (audit log)"
             }
-            className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+            className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
           />
         )}
 
@@ -526,7 +526,7 @@ export const HistoryView: React.FC<{
             onClick={() => setSubTab(key)}
             className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               subTab === key
-                ? "bg-white dark:bg-[#111714] text-emerald-600 dark:text-emerald-400 shadow-sm"
+                ? "bg-white dark:bg-[#131C31] text-emerald-600 dark:text-emerald-400 shadow-sm"
                 : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
@@ -546,12 +546,12 @@ export const HistoryView: React.FC<{
               type="date"
               value={selectedDate}
               onChange={(e) => syncJournalForDate(e.target.value)}
-              className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111714] text-sm font-mono-tabular"
+              className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#131C31] text-sm font-mono-tabular"
             />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
               <h2 className="text-sm font-semibold">
                 {lang === "bn" ? "দৈনিক সময়রেখা" : "Daily Timeline"}
               </h2>
@@ -565,7 +565,7 @@ export const HistoryView: React.FC<{
               />
             </div>
 
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
               <h2 className="text-sm font-semibold">
                 {lang === "bn" ? "সেশন ও বাইরে থাকার রেকর্ড" : "Sessions & Outside Records"}
               </h2>
@@ -660,7 +660,7 @@ export const HistoryView: React.FC<{
                           <select
                             value={o.reasonId}
                             onChange={(e) => handleReasonChange(o, e.target.value)}
-                            className="h-8 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                            className="h-8 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                           >
                             {reasons.map((r) => (
                               <option key={r.id} value={r.id}>
@@ -698,7 +698,7 @@ export const HistoryView: React.FC<{
       )}
 
       {subTab === "CALENDAR" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <div className="flex items-center justify-between">
             <button
               type="button"
@@ -777,7 +777,7 @@ export const HistoryView: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form
             onSubmit={handleSaveJournal}
-            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3.5"
+            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">
@@ -787,7 +787,7 @@ export const HistoryView: React.FC<{
                 type="date"
                 value={selectedDate}
                 onChange={(e) => syncJournalForDate(e.target.value)}
-                className="h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
 
@@ -829,7 +829,7 @@ export const HistoryView: React.FC<{
                   rows={2}
                   value={val as string}
                   onChange={(e) => (setter as React.Dispatch<React.SetStateAction<string>>)(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+                  className="w-full p-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
                 />
               </div>
             ))}
@@ -843,7 +843,7 @@ export const HistoryView: React.FC<{
             </button>
           </form>
 
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
               <input
@@ -851,7 +851,7 @@ export const HistoryView: React.FC<{
                 value={journalSearch}
                 onChange={(e) => setJournalSearch(e.target.value)}
                 placeholder={lang === "bn" ? "ডায়েরি খুঁজুন..." : "Search journal history..."}
-                className="w-full h-10 pl-9 pr-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+                className="w-full h-10 pl-9 pr-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
               />
             </div>
 
@@ -891,7 +891,7 @@ export const HistoryView: React.FC<{
       )}
 
       {subTab === "AUDIT" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <h2 className="text-sm font-semibold">
             {lang === "bn" ? "সংশোধনের অডিট লগ" : "Manual Correction Audit Log"}
           </h2>

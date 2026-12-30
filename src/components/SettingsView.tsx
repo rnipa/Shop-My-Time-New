@@ -373,7 +373,7 @@ export const SettingsView: React.FC<{
             onClick={() => setSubTab(key)}
             className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               subTab === key
-                ? "bg-white dark:bg-[#111714] text-emerald-600 dark:text-emerald-400 shadow-sm"
+                ? "bg-white dark:bg-[#131C31] text-emerald-600 dark:text-emerald-400 shadow-sm"
                 : "text-zinc-600 dark:text-zinc-400"
             }`}
           >
@@ -387,7 +387,7 @@ export const SettingsView: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form
             onSubmit={handleSaveGoals}
-            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4"
+            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4"
           >
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-emerald-500" />
@@ -608,7 +608,7 @@ export const SettingsView: React.FC<{
             {goalMsg && <p className="text-xs text-emerald-500">{goalMsg}</p>}
           </form>
 
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-500" />
               <h2 className="text-sm font-semibold">
@@ -691,7 +691,7 @@ export const SettingsView: React.FC<{
 
       {subTab === "GENERAL" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5">
             <h2 className="text-sm font-semibold">
               {lang === "bn" ? "ভাষা, সংখ্যা ও থিম" : "Language, Numerals & Theme"}
             </h2>
@@ -787,7 +787,7 @@ export const SettingsView: React.FC<{
             {/* App PIN Lock */}
             <form
               onSubmit={handleSetPin}
-              className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4"
+              className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4"
             >
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-emerald-500" />
@@ -803,7 +803,7 @@ export const SettingsView: React.FC<{
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value)}
                   placeholder={lang === "bn" ? "নতুন ৪-৬ সংখ্যার পিন" : "4–6 digit PIN"}
-                  className="flex-1 h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="flex-1 h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
                 <button
                   type="submit"
@@ -825,7 +825,7 @@ export const SettingsView: React.FC<{
             </form>
 
             {/* Privacy Info */}
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-2">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <Shield className="w-4 h-4 text-emerald-500" />
                 <span>{lang === "bn" ? "গোপনীয়তা ও অফলাইন সুরক্ষা" : "Privacy & Offline First"}</span>
@@ -843,7 +843,7 @@ export const SettingsView: React.FC<{
       {subTab === "LOCATION" && (
         <form
           onSubmit={handleSaveShopLocation}
-          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-w-2xl"
+          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4 max-w-2xl"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">
@@ -866,7 +866,7 @@ export const SettingsView: React.FC<{
                 type="text"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
               />
             </div>
             <div className="space-y-1">
@@ -875,7 +875,7 @@ export const SettingsView: React.FC<{
                 type="text"
                 value={shopAddress}
                 onChange={(e) => setShopAddress(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
               />
             </div>
             <div className="space-y-1">
@@ -884,7 +884,7 @@ export const SettingsView: React.FC<{
                 type="text"
                 value={lat}
                 onChange={(e) => setLat(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
             <div className="space-y-1">
@@ -893,7 +893,7 @@ export const SettingsView: React.FC<{
                 type="text"
                 value={lng}
                 onChange={(e) => setLng(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
           </div>
@@ -968,7 +968,7 @@ export const SettingsView: React.FC<{
                 max={300}
                 value={gpsDelay}
                 onChange={(e) => setGpsDelay(Number(e.target.value) || 60)}
-                className="w-24 h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] font-mono-tabular"
+                className="w-24 h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] font-mono-tabular"
               />
             </div>
           </div>
@@ -985,7 +985,7 @@ export const SettingsView: React.FC<{
 
       {subTab === "NOTIFICATIONS" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold flex items-center gap-2">
@@ -1128,7 +1128,7 @@ export const SettingsView: React.FC<{
                       setAudioPrefs(next);
                       setAlertAudioPrefs(next);
                     }}
-                    className="w-full h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                    className="w-full h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                   >
                     <option value="chime">{lang === "bn" ? "সফট চাইম (Chime)" : "Soft Chime"}</option>
                     <option value="bell">{lang === "bn" ? "শপ বেল (Shop Bell)" : "Shop Bell"}</option>
@@ -1161,7 +1161,7 @@ export const SettingsView: React.FC<{
                         setAudioPrefs(next);
                         setAlertAudioPrefs(next);
                       }}
-                      className="flex-1 h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-[11px] font-mono-tabular disabled:opacity-40"
+                      className="flex-1 h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-[11px] font-mono-tabular disabled:opacity-40"
                     />
                     <span className="text-xs text-zinc-500">–</span>
                     <input
@@ -1173,7 +1173,7 @@ export const SettingsView: React.FC<{
                         setAudioPrefs(next);
                         setAlertAudioPrefs(next);
                       }}
-                      className="flex-1 h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-[11px] font-mono-tabular disabled:opacity-40"
+                      className="flex-1 h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-[11px] font-mono-tabular disabled:opacity-40"
                     />
                   </div>
                 </div>
@@ -1211,7 +1211,7 @@ export const SettingsView: React.FC<{
                           await putItem("notificationSettings", { ...n, scheduledTime: e.target.value });
                           await onRefresh();
                         }}
-                        className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular shrink-0"
+                        className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular shrink-0"
                       />
                     )}
                     <button
@@ -1236,7 +1236,7 @@ export const SettingsView: React.FC<{
           </div>
 
           {/* Alert History Panel */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">
                 {lang === "bn" ? "সাম্প্রতিক অ্যালার্ট ইতিহাস" : "Recent Alert Center"}
@@ -1295,7 +1295,7 @@ export const SettingsView: React.FC<{
       )}
 
       {subTab === "BACKUP" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-w-2xl">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5 max-w-2xl">
           <h2 className="text-sm font-semibold">
             {lang === "bn" ? "ব্যাকআপ, পুনরুদ্ধার ও ডেটা রিসেট" : "Backup, Restore & Data Wipe"}
           </h2>

@@ -1795,16 +1795,16 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#090D12] text-[#0B162C] dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col">
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 bg-white/95 dark:bg-[#0B162C]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 no-print">
+      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 bg-white/90 dark:bg-[#0F172A]/88 backdrop-blur-md border-b border-[#D5DFEC] dark:border-[#24334F] shadow-sm shadow-slate-900/5 flex items-center justify-between gap-4 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl stm-btn-primary text-white flex items-center justify-center shrink-0">
             <UserCheck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="text-sm font-extrabold tracking-tight truncate">{shop.name}</div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono-tabular">
+            <div className="text-[11px] text-slate-500 dark:text-slate-300/90 truncate font-mono-tabular">
               {currentUser.employeeCode} · {currentUser.name} · {currentUser.position}
             </div>
           </div>
@@ -1868,14 +1868,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             type="button"
             onClick={() => void onRefresh()}
             aria-label="Refresh"
-            className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
+            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-slate-700 text-xs font-semibold"
           >
             {lang === "bn" ? "EN" : "বাং"}
           </button>
@@ -1883,14 +1883,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             type="button"
             onClick={onToggleTheme}
             aria-label="Theme"
-            className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center"
+            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center"
           >
-            {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-[#34D399]" /> : <Moon className="w-4 h-4" />}
+            {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
           </button>
           <button
             type="button"
             onClick={onSignOut}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 text-xs font-semibold inline-flex items-center gap-1.5"
+            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 text-xs font-semibold inline-flex items-center gap-1.5"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{lang === "bn" ? "সাইন আউট" : "Sign Out"}</span>
@@ -1950,7 +1950,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         )}
 
         {/* #1 TOP: CHARACTER ANIMATION & TODAY'S WORK TIMER */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-4 animate-stm-fade-up transition-colors hover:border-emerald-600/35">
+        <section className="rounded-2xl stm-card-hero p-5 sm:p-6 space-y-4 animate-stm-fade-up transition-colors">
           {/* Funny Animated Bangladeshi Lungi-Clad Worker / Kamla Scene (Top Visual) */}
           <KamlaWorkerScene
             isWorking={Boolean(activeSession)}
@@ -2025,7 +2025,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           {/* Animated Daily Progress Bar with Shimmer */}
           <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
             <div
-              className="relative h-full bg-gradient-to-r from-emerald-600 to-[#34D399] rounded-full transition-all duration-500 overflow-hidden"
+              className="relative h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 rounded-full transition-all duration-500 overflow-hidden shadow-sm shadow-emerald-500/30"
               style={{ width: `${todayPct}%` }}
             >
               {(activeSession || todayPct > 0) && (
@@ -2047,7 +2047,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sessions"}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+            <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-2.5">
               <div className="text-[10px] font-sans text-slate-500">
                 {lang === "bn" ? "আজকের লক্ষ্য" : "Daily Target"}
               </div>
@@ -2064,7 +2064,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 {formatNumber(todayPct, nf)}% · {formatNumber(currentUser.workingHours, nf)}h
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-2.5">
+            <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-2.5">
               <div className="text-[10px] font-sans text-slate-500">
                 {lang === "bn" ? "মাস / সর্বমোট" : "Month / Total"}
               </div>
@@ -2102,13 +2102,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         </section>
 
         {/* #2: ROTATING MOTIVATIONAL MESSAGE BANNER */}
-        <section className="rounded-2xl border border-emerald-700/30 bg-[#0B162C] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-stm-fade-up-d1">
+        <section className="rounded-2xl border border-teal-400/30 bg-gradient-to-r from-[#0F1E3A] via-[#0F2C3F] to-[#0B3C3B] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-slate-900/20 animate-stm-fade-up-d1">
           <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 animate-stm-float">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md shadow-teal-900/40 animate-stm-float">
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <div className="text-xs font-bold text-[#34D399]">
+              <div className="text-xs font-bold text-teal-300">
                 {lang === "bn"
                   ? `স্বাগতম ${currentUser.name} (${currentUser.employeeCode}) — আজকের অনুপ্রেরণা`
                   : `Welcome ${currentUser.name} (${currentUser.employeeCode}) · Daily Inspiration`}
@@ -2199,7 +2199,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         })()}
 
         {/* #3: DIGITAL WALLET BALANCE CARD */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d2 transition-colors hover:border-emerald-600/35">
+        <section className="rounded-2xl stm-card p-5 sm:p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d2 transition-colors">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
@@ -2227,52 +2227,52 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 font-mono-tabular">
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "আজকের আয়" : "Today Earnings"}</div>
-              <div className="text-sm font-bold text-emerald-600 dark:text-[#34D399] mt-0.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#D5DFEC] dark:border-[#24334F] font-mono-tabular">
+            <div className="rounded-xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "আজকের আয়" : "Today Earnings"}</div>
+              <div className="text-sm font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
                 {formatCurrencyBDT(stats?.todayEarningsBdt ?? 0, nf, 0)}
               </div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "এই মাসের আয়" : "Month Earnings"}</div>
-              <div className="text-sm font-bold mt-0.5">
+            <div className="rounded-xl bg-sky-500/8 dark:bg-sky-500/10 border border-sky-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "এই মাসের আয়" : "Month Earnings"}</div>
+              <div className="text-sm font-bold text-sky-700 dark:text-sky-300 mt-0.5">
                 {formatCurrencyBDT(stats?.monthEarningsBdt ?? 0, nf, 0)}
               </div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "সর্বমোট অর্জিত" : "Total Earned"}</div>
+            <div className="rounded-xl bg-slate-100/80 dark:bg-[#0B1120]/70 border border-[#D5DFEC] dark:border-[#24334F] px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "সর্বমোট অর্জিত" : "Total Earned"}</div>
               <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.earnedWagesBdt ?? 0, nf, 0)}</div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "গৃহীত বেতন" : "Paid Salary"}</div>
-              <div className="text-sm font-bold mt-0.5">{formatCurrencyBDT(stats?.paidSalaryBdt ?? 0, nf, 0)}</div>
+            <div className="rounded-xl bg-teal-500/8 dark:bg-teal-500/10 border border-teal-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "গৃহীত বেতন" : "Paid Salary"}</div>
+              <div className="text-sm font-bold text-teal-700 dark:text-teal-300 mt-0.5">{formatCurrencyBDT(stats?.paidSalaryBdt ?? 0, nf, 0)}</div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "বোনাস ও ওভারটাইম" : "Bonuses"}</div>
-              <div className="text-sm font-bold text-[#34D399] mt-0.5">+{formatCurrencyBDT(stats?.bonusBdt ?? 0, nf, 0)}</div>
+            <div className="rounded-xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "বোনাস ও ওভারটাইম" : "Bonuses"}</div>
+              <div className="text-sm font-bold text-emerald-700 dark:text-[#34D399] mt-0.5">+{formatCurrencyBDT(stats?.bonusBdt ?? 0, nf, 0)}</div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "জরিমানা / কর্তন" : "Deductions / Fines"}</div>
-              <div className="text-sm font-bold text-rose-500 mt-0.5">-{formatCurrencyBDT(stats?.finesBdt ?? 0, nf, 0)}</div>
+            <div className="rounded-xl bg-rose-500/8 dark:bg-rose-500/10 border border-rose-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "জরিমানা / কর্তন" : "Deductions / Fines"}</div>
+              <div className="text-sm font-bold text-rose-600 dark:text-rose-400 mt-0.5">-{formatCurrencyBDT(stats?.finesBdt ?? 0, nf, 0)}</div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "অগ্রিম বেতন" : "Advance Salary"}</div>
-              <div className="text-sm font-bold text-amber-500 mt-0.5">{formatCurrencyBDT(stats?.advanceSalaryBdt ?? 0, nf, 0)}</div>
+            <div className="rounded-xl bg-amber-500/8 dark:bg-amber-500/10 border border-amber-500/20 px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "অগ্রিম বেতন" : "Advance Salary"}</div>
+              <div className="text-sm font-bold text-amber-600 dark:text-amber-300 mt-0.5">{formatCurrencyBDT(stats?.advanceSalaryBdt ?? 0, nf, 0)}</div>
             </div>
-            <div>
-              <div className="text-[11px] font-sans text-slate-500">{lang === "bn" ? "উপস্থিত দিন (মাস)" : "Present (Month)"}</div>
+            <div className="rounded-xl bg-slate-100/80 dark:bg-[#0B1120]/70 border border-[#D5DFEC] dark:border-[#24334F] px-3 py-2">
+              <div className="text-[11px] font-sans text-slate-600 dark:text-slate-300/90">{lang === "bn" ? "উপস্থিত দিন (মাস)" : "Present (Month)"}</div>
               <div className="text-sm font-bold mt-0.5">{formatNumber(stats?.presentDaysThisMonth ?? 0, nf)}d</div>
             </div>
           </div>
         </section>
 
         {/* #4: CHECK-IN / CHECK-OUT, SHOP CLOSE, LIVE FACE VERIFICATION & SMART GPS GEOFENCE */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-5 animate-stm-fade-up-d3">
+        <section className="rounded-2xl stm-card p-5 sm:p-6 space-y-5 animate-stm-fade-up-d3">
           {/* Primary Check-In / Check-Out & Close Shop Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {shop.lockEmployeeManualCheckIn || !currentUser.canManualCheckIn ? (
-              <div className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] text-[11px] text-slate-500 flex items-center gap-2">
+              <div className="min-h-[48px] px-3 rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] text-[11px] text-slate-500 flex items-center gap-2">
                 <Lock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
                 <span>{lang === "bn" ? "ম্যানুয়াল Check-In মালিক দ্বারা বন্ধ" : "Manual Check-In Locked by Owner"}</span>
               </div>
@@ -2282,7 +2282,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 disabled={busy}
                 onClick={handleClockToggle}
                 className={`min-h-[48px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 text-white transition-all active:scale-[0.98] ${
-                  activeSession ? "bg-amber-600 hover:bg-amber-500" : "bg-emerald-700 hover:bg-emerald-600"
+                  activeSession
+                    ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 shadow-md shadow-amber-900/25"
+                    : "stm-btn-primary"
                 }`}
               >
                 {activeSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
@@ -2408,7 +2410,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           </div>
 
           {/* Smart GPS Geofence Details & Controls */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="pt-4 border-t border-[#D5DFEC] dark:border-[#24334F] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
                 <MapPin className="w-4 h-4" />
@@ -2442,7 +2444,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   <span
                     className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
                       !shop.isOpen
-                        ? "bg-slate-500/15 text-slate-600 dark:text-slate-400"
+                        ? "bg-slate-500/15 text-slate-600 dark:text-slate-300/90"
                         : manualCheckoutPaused && !activeSession
                           ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
                           : activeSession || standbyWatchEnabled
@@ -2472,7 +2474,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
+              <p className="text-xs text-slate-600 dark:text-slate-300/90 max-w-2xl">
                 {shop.latitude !== null && shop.longitude !== null
                   ? lang === "bn"
                     ? `দোকানের নির্ধারিত সীমা: ${Math.max(5, shop.geofenceRadius || 15)} মিটার। ইনডোর সিগন্যাল স্মুথিং ও ৩-দফা যাচাই সক্রিয় (Check-In ≤65m, Check-Out ≤45m অ্যাকিউরেসি)।`
@@ -2528,7 +2530,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void runGpsCheck(activeSession ? "AUTO_CHECKOUT" : "AUTO_CHECKIN")}
-                  className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[42px] px-4 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   <span>
@@ -2668,7 +2670,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         ) : null}
 
         {/* SUB-NAVIGATION TABS */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0F1722] border border-slate-200 dark:border-slate-800 w-fit max-w-full overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#131C31] border border-[#D5DFEC] dark:border-[#24334F] w-fit max-w-full overflow-x-auto">
           {(
             [
               ["ATTENDANCE", lang === "bn" ? "উপস্থিতি ইতিহাস (দেখুন)" : "My Attendance (Read-Only)", Clock],
@@ -2683,7 +2685,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
                 empTab === k
                   ? "bg-emerald-700 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  : "text-slate-600 dark:text-slate-300/90 hover:text-slate-900 dark:hover:text-white"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -2694,7 +2696,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         {/* TAB 1: READ-ONLY ATTENDANCE */}
         {empTab === "ATTENDANCE" && (
-          <div key="ATTENDANCE" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 animate-stm-fade-up">
+          <div key="ATTENDANCE" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">
                 {lang === "bn" ? "আজকের দিনের কাজ ও উপস্থিতি ইতিহাস" : "Today's Work & Attendance History"}
@@ -2714,7 +2716,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   {formatDurationCompact(todayTotalMinutes, lang, nf)}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+              <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-3">
                 <div className="text-[11px] font-sans text-slate-500">
                   {lang === "bn" ? "আজকের সেশন" : "Today's Sessions"}
                 </div>
@@ -2722,7 +2724,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   {formatNumber(todayStats.sessionCount, nf)}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+              <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-3">
                 <div className="text-[11px] font-sans text-slate-500">
                   {lang === "bn" ? "আজকের আয়" : "Today Earnings"}
                 </div>
@@ -2730,7 +2732,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   {formatCurrencyBDT(stats?.todayEarningsBdt ?? 0, nf, 0)}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3">
+              <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-3">
                 <div className="text-[11px] font-sans text-slate-500">
                   {lang === "bn" ? "লক্ষ্য অগ্রগতি" : "Daily Goal"}
                 </div>
@@ -2745,7 +2747,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 {lang === "bn" ? "এখনো কোনো উপস্থিতি রেকর্ড নেই।" : "No attendance sessions recorded yet."}
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="divide-y divide-slate-200 dark:divide-[#24334F]">
                 {attendanceLogs.map((l) => {
                   const dateStr = getDhakaDateParts(l.checkInMs).dateStr;
                   const isToday = dateStr === todayDhakaDate;
@@ -2785,7 +2787,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
         {/* TAB 2: READ-ONLY WALLET & FINES */}
         {empTab === "WALLET" && (
-          <div key="WALLET" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 animate-stm-fade-up">
+          <div key="WALLET" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
             <h2 className="text-sm font-bold">
               {lang === "bn" ? "বেতন প্রাপ্তি, অগ্রিম, বোনাস ও জরিমানার হিসাব" : "Salary Payouts, Advances, Bonuses & Fines Ledger"}
             </h2>
@@ -2794,7 +2796,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 {lang === "bn" ? "এখনো কোনো বেতন বা জরিমানা লেনদেন হয়নি।" : "No wallet transactions yet."}
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="divide-y divide-slate-200 dark:divide-[#24334F]">
                 {walletTransactions.map((tx) => (
                   <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3 text-xs">
                     <div>
@@ -2833,7 +2835,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           <div key="REQUESTS" className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-stm-fade-up">
             <form
               onSubmit={handleRaiseRequest}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-3.5"
+              className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-3.5"
             >
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-600 dark:text-[#34D399]" />
@@ -2846,7 +2848,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 <select
                   value={reqType}
                   onChange={(e) => setReqType(e.target.value as RequestType)}
-                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                  className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs"
                 >
                   <option value="CLOSE_SHOP">{lang === "bn" ? "দোকান বন্ধের অনুমতি" : "Close Shop Permission"}</option>
                   <option value="LEAVE">{lang === "bn" ? "ছুটির আবেদন" : "Leave Request"}</option>
@@ -2866,7 +2868,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     value={reqAmount}
                     onChange={(e) => setReqAmount(e.target.value)}
                     placeholder={lang === "bn" ? "টাকা (৳)" : "Amount (৳)"}
-                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 ) : (
                   <input
@@ -2875,7 +2877,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     value={reqMinutes}
                     onChange={(e) => setReqMinutes(e.target.value)}
                     placeholder={lang === "bn" ? "সময় (মিনিট)" : "Minutes"}
-                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs font-mono-tabular"
+                    className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 )}
               </div>
@@ -2886,7 +2888,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 value={reqTitle}
                 onChange={(e) => setReqTitle(e.target.value)}
                 placeholder={lang === "bn" ? "আবেদনের বিষয় লিখুন..." : "Request subject..."}
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs"
               />
               <textarea
                 rows={3}
@@ -2894,13 +2896,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 value={reqReason}
                 onChange={(e) => setReqReason(e.target.value)}
                 placeholder={lang === "bn" ? "বিস্তারিত কারণ লিখুন..." : "Explain reason & details..."}
-                className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs"
               />
 
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold"
+                className="w-full min-h-[44px] rounded-xl stm-btn-primary text-white text-xs font-bold"
               >
                 {lang === "bn" ? "আবেদন জমা দিন" : "Submit Request"}
               </button>
@@ -2914,7 +2916,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   .map((r) => r.id);
                 if (visibleRequests.length === 0) return null;
                 return (
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="pt-3 border-t border-[#D5DFEC] dark:border-[#24334F] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-slate-500">
                         {lang === "bn" ? "আপনার আবেদনসমূহ" : "Your Applications"}
@@ -3020,7 +3022,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
 
             {/* SOS + Notices */}
             <div className="space-y-5">
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-3">
+              <div className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-3">
                 <div className="flex items-center gap-2 text-rose-500">
                   <ShieldAlert className="w-4 h-4" />
                   <h2 className="text-sm font-bold">
@@ -3033,7 +3035,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     value={sosMsg}
                     onChange={(e) => setSosMsg(e.target.value)}
                     placeholder={lang === "bn" ? "জরুরি বার্তা লিখুন..." : "Write urgent alert..."}
-                    className="flex-1 h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D12] text-xs"
+                    className="flex-1 h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1120] text-xs"
                   />
                   <button
                     type="button"
@@ -3075,7 +3077,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   (n) => !dismissedNoticeIds.includes(n.id)
                 );
                 return (
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-3">
+                  <div className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Bell className="w-4 h-4 text-emerald-600 dark:text-[#34D399]" />
@@ -3110,7 +3112,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                         {lang === "bn" ? "কোনো নোটিশ নেই।" : "No notices yet."}
                       </p>
                     ) : (
-                      <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      <div className="divide-y divide-slate-200 dark:divide-[#24334F] max-h-64 overflow-y-auto">
                         {visibleNotices.map((n) => (
                           <div key={n.id} className="py-2.5 space-y-1 text-xs">
                             <div className="flex items-center justify-between gap-2">
@@ -3140,7 +3142,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                                 </button>
                               </div>
                             </div>
-                            <p className="text-slate-600 dark:text-slate-400">{n.body}</p>
+                            <p className="text-slate-600 dark:text-slate-300/90">{n.body}</p>
                           </div>
                         ))}
                       </div>

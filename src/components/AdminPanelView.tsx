@@ -393,7 +393,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       {/* 4 KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4 space-y-1">
           <div className="text-xs text-zinc-500">{lang === "bn" ? "এখন দোকানে উপস্থিত" : "Active Staff Now"}</div>
           <div className="text-2xl font-bold font-mono-tabular text-emerald-500">
             {formatNumber(checkedInNow.length, nf)} / {formatNumber(activeEmployees.length, nf)}
@@ -403,7 +403,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4 space-y-1">
           <div className="text-xs text-zinc-500">{lang === "bn" ? "অপেক্ষমান অনুমোদন" : "Pending Approvals"}</div>
           <div className="text-2xl font-bold font-mono-tabular text-amber-500">
             {formatNumber(pendingStaff.length + pendingRequests.length, nf)}
@@ -414,7 +414,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4 space-y-1">
           <div className="text-xs text-zinc-500">{lang === "bn" ? "জরুরি ও SOS অ্যালার্ট" : "Urgent & SOS Alerts"}</div>
           <div className="text-2xl font-bold font-mono-tabular text-rose-500">
             {formatNumber(sosAlerts.length, nf)}
@@ -424,7 +424,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4 space-y-1">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4 space-y-1">
           <div className="text-xs text-zinc-500">{lang === "bn" ? "আজকের আনুমানিক মজুরি" : "Today's Est. Payroll"}</div>
           <div className="text-2xl font-bold font-mono-tabular">
             {formatCurrencyBDT(todayTeamPayroll, nf, 0)}
@@ -453,7 +453,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             onClick={() => setSubTab(key)}
             className={`min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               subTab === key
-                ? "bg-white dark:bg-[#111714] text-emerald-600 dark:text-emerald-400 shadow-sm font-semibold"
+                ? "bg-white dark:bg-[#131C31] text-emerald-600 dark:text-emerald-400 shadow-sm font-semibold"
                 : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
             }`}
           >
@@ -471,7 +471,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {/* TAB 1: STAFF ROSTER & INVITES */}
       {subTab === "STAFF" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-4">
+          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -480,7 +480,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   value={staffSearch}
                   onChange={(e) => setStaffSearch(e.target.value)}
                   placeholder={lang === "bn" ? "নাম বা পদবি খুঁজুন..." : "Search staff by name or role..."}
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 />
               </div>
               <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 shrink-0">
@@ -491,7 +491,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     onClick={() => setStaffStatusFilter(st)}
                     className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium whitespace-nowrap ${
                       staffStatusFilter === st
-                        ? "bg-white dark:bg-[#111714] text-emerald-500 font-semibold"
+                        ? "bg-white dark:bg-[#131C31] text-emerald-500 font-semibold"
                         : "text-zinc-500"
                     }`}
                   >
@@ -633,7 +633,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </div>
 
           {/* Right Column: Invite Generator */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-4 h-fit">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-4 h-fit">
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-emerald-500" />
               <h2 className="text-sm font-semibold">
@@ -655,7 +655,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   type="text"
                   value={invDesignation}
                   onChange={(e) => setInvDesignation(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -668,7 +668,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     min="0"
                     value={invRate}
                     onChange={(e) => setInvRate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                    className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 </div>
                 <div>
@@ -681,7 +681,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     max="24"
                     value={invHours}
                     onChange={(e) => setInvHours(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                    className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 </div>
               </div>
@@ -744,7 +744,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       {/* TAB 2: ATTENDANCE MONITOR */}
       {subTab === "SESSIONS" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">
               {lang === "bn" ? "টিম উপস্থিতি ও সেশন নিয়ন্ত্রণ" : "Team Attendance & Admin Overrides"}
@@ -752,7 +752,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             <select
               value={sessionFilterUid}
               onChange={(e) => setSessionFilterUid(e.target.value)}
-              className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+              className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
             >
               <option value="ALL">{lang === "bn" ? "সকল কর্মী" : "All Employees"}</option>
               {employees.map((e) => (
@@ -857,7 +857,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       {/* TAB 3: STAFF REQUESTS */}
       {subTab === "REQUESTS" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-4">
           <h2 className="text-sm font-semibold">
             {lang === "bn" ? "কর্মীদের ছুটি, বাইরে কাজ ও সময় সংশোধনের আবেদন" : "Employee Leave, Errand & Correction Requests"}
           </h2>
@@ -907,7 +907,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                         value={replyByReqId[req.id] ?? ""}
                         onChange={(e) => setReplyByReqId((prev) => ({ ...prev, [req.id]: e.target.value }))}
                         placeholder={lang === "bn" ? "অ্যাডমিনের মন্তব্য লিখুন (ঐচ্ছিক)" : "Optional Admin reply..."}
-                        className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                        className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                       />
                       <div className="flex items-center gap-2">
                         <button
@@ -961,7 +961,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form
             onSubmit={handleSendBroadcast}
-            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 h-fit"
+            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4 h-fit"
           >
             <div className="flex items-center gap-2">
               <Megaphone className="w-4 h-4 text-emerald-500" />
@@ -978,7 +978,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <select
                   value={alertTargetUid}
                   onChange={(e) => setAlertTargetUid(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 >
                   <option value="ALL">{lang === "bn" ? "সকল কর্মী (ALL)" : "All Staff (Broadcast)"}</option>
                   {employees
@@ -997,7 +997,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <select
                   value={alertCategory}
                   onChange={(e) => setAlertCategory(e.target.value as AlertCategory)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 >
                   <option value="URGENT">{lang === "bn" ? "জরুরি (URGENT · উচ্চ শব্দ)" : "URGENT (High Priority)"}</option>
                   <option value="SHIFT">{lang === "bn" ? "শিফট নির্দেশনা" : "Shift Update"}</option>
@@ -1016,7 +1016,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 value={alertTitle}
                 onChange={(e) => setAlertTitle(e.target.value)}
                 placeholder={lang === "bn" ? "যেমন: জরুরি মিটিং / দোকান খোলা" : "e.g. Urgent Stock Delivery / Shift Change"}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               />
             </div>
 
@@ -1028,7 +1028,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 value={alertBody}
                 onChange={(e) => setAlertBody(e.target.value)}
                 placeholder={lang === "bn" ? "সবাইকে দ্রুত ব্যবস্থা নেওয়ার নির্দেশ দিন..." : "Write instructions for staff..."}
-                className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               />
             </div>
 
@@ -1055,7 +1055,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           </form>
 
           {/* Alert Feed + SOS + Acknowledgements */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <h2 className="text-sm font-semibold">
               {lang === "bn" ? "সম্প্রচারিত অ্যালার্ট ও স্টাফ SOS" : "Alert Feed & Staff SOS"}
             </h2>
@@ -1109,7 +1109,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       </div>
                     </div>
                     {ackViewer?.alertId === al.id && (
-                      <div className="mt-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#090D0B] p-2.5 text-[11px] space-y-1">
+                      <div className="mt-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B1120] p-2.5 text-[11px] space-y-1">
                         {ackViewer.rows.length === 0 ? (
                           <span className="text-zinc-500">
                             {lang === "bn" ? "কেউ এখনো নিশ্চিত করেনি।" : "No acknowledgements yet."}
@@ -1138,7 +1138,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {subTab === "POLICY" && (
         <form
           onSubmit={handleSaveShopPolicy}
-          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-w-2xl"
+          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4 max-w-2xl"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold flex items-center gap-2">
@@ -1172,7 +1172,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="text"
                 value={polName}
                 onChange={(e) => setPolName(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               />
             </div>
             <div>
@@ -1181,7 +1181,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="text"
                 value={polAddr}
                 onChange={(e) => setPolAddr(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               />
             </div>
             <div>
@@ -1190,7 +1190,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="text"
                 value={polLat}
                 onChange={(e) => setPolLat(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
             <div>
@@ -1199,7 +1199,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="text"
                 value={polLng}
                 onChange={(e) => setPolLng(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
             <div>
@@ -1210,7 +1210,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 max="2000"
                 value={polRadius}
                 onChange={(e) => setPolRadius(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
             <div>
@@ -1221,7 +1221,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 max="24"
                 value={polDailyMin}
                 onChange={(e) => setPolDailyMin(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
             <div>
@@ -1230,7 +1230,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="time"
                 value={polStart}
                 onChange={(e) => setPolStart(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
             <div>
@@ -1239,7 +1239,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 type="time"
                 value={polEnd}
                 onChange={(e) => setPolEnd(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
           </div>
@@ -1285,7 +1285,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       {/* TAB 6: AUDIT LOG */}
       {subTab === "AUDIT" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-5 space-y-3">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-5 space-y-3">
           <h2 className="text-sm font-semibold">
             {lang === "bn" ? "অ্যাডমিন অডিট ট্রেইল (অপরিবর্তনীয়)" : "Immutable Admin Audit Trail"}
           </h2>
@@ -1326,7 +1326,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {/* Wage Payout Modal */}
       {payoutStaff && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">
                 {lang === "bn" ? `বেতন পরিশোধ — ${payoutStaff.displayName}` : `Wage Payout — ${payoutStaff.displayName}`}
@@ -1375,7 +1375,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   required
                   value={payoutAmount}
                   onChange={(e) => setPayoutAmount(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular font-bold"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular font-bold"
                 />
               </div>
               <div>
@@ -1386,7 +1386,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   type="text"
                   value={payoutNote}
                   onChange={(e) => setPayoutNote(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 />
               </div>
               <div className="flex gap-2 pt-2">
@@ -1415,7 +1415,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
           <form
             onSubmit={handleSaveStaffEdit}
-            className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">{editingStaff.displayName}</h3>
@@ -1437,7 +1437,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <select
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as TeamRole)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 >
                   <option value="EMPLOYEE">EMPLOYEE</option>
                   <option value="MANAGER">MANAGER</option>
@@ -1449,7 +1449,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <select
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value as EmployeeStatus)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 >
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="PENDING">PENDING</option>
@@ -1462,7 +1462,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   type="text"
                   value={editDesignation}
                   onChange={(e) => setEditDesignation(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
                 />
               </div>
               <div>
@@ -1472,7 +1472,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   min="0"
                   value={editRate}
                   onChange={(e) => setEditRate(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
               </div>
               <div>
@@ -1483,7 +1483,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   max="24"
                   value={editTargetHrs}
                   onChange={(e) => setEditTargetHrs(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1493,7 +1493,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     type="time"
                     value={editShiftStart}
                     onChange={(e) => setEditShiftStart(e.target.value)}
-                    className="w-full h-10 px-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                    className="w-full h-10 px-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 </div>
                 <div>
@@ -1502,7 +1502,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     type="time"
                     value={editShiftEnd}
                     onChange={(e) => setEditShiftEnd(e.target.value)}
-                    className="w-full h-10 px-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                    className="w-full h-10 px-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                   />
                 </div>
               </div>

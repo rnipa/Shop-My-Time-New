@@ -582,7 +582,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 pt-[calc(1rem+var(--stm-safe-top))] bg-black/75 backdrop-blur-sm animate-stm-backdrop">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 sm:p-6 space-y-4 shadow-2xl animate-stm-modal max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-md rounded-2xl stm-card p-5 sm:p-6 space-y-4 shadow-2xl animate-stm-modal max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-[#34D399] flex items-center justify-center shrink-0">
@@ -764,7 +764,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
             <button
               type="button"
               onClick={() => void startCamera()}
-              className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              className="min-h-[40px] px-4 rounded-xl stm-btn-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{lang === "bn" ? "ক্যামেরা পুনরায় চালু করুন" : "Retry Camera"}</span>
@@ -779,7 +779,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
               ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#34D399]"
               : gpsState.status === "FAIL"
                 ? "border-rose-500/40 bg-rose-500/10 text-rose-500"
-                : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] text-slate-500"
+                : "border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] text-slate-500"
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -826,7 +826,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
                 value={fallbackInput}
                 onChange={(e) => setFallbackInput(e.target.value)}
                 placeholder={fallbackCode}
-                className="flex-1 h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1722] text-xs font-mono-tabular"
+                className="flex-1 h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131C31] text-xs font-mono-tabular"
               />
               <button
                 type="button"
@@ -843,7 +843,7 @@ export const LiveFaceVerifyModal: React.FC<LiveFaceVerifyModalProps> = ({
                     distanceMeters: gpsState.distanceMeters,
                   }).finally(() => setSubmitting(false));
                 }}
-                className="h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                className="h-10 px-4 rounded-xl stm-btn-primary disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{lang === "bn" ? "নিশ্চিত" : "Confirm"}</span>

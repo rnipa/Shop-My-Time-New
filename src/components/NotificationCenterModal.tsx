@@ -53,7 +53,7 @@ export const NotificationBellButton: React.FC<{
       type="button"
       onClick={onClick}
       title={title}
-      className="relative p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+      className="relative p-2 rounded-xl border border-[#D5DFEC] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
     >
       <Bell className={`w-4 h-4 ${unreadCount > 0 ? "text-emerald-500 animate-pulse" : ""}`} />
       {unreadCount > 0 && (
@@ -129,7 +129,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1722] p-5 space-y-4 max-h-[85vh] flex flex-col shadow-2xl">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl stm-card p-5 space-y-4 max-h-[85vh] flex flex-col shadow-2xl">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <BellRing className="w-4 h-4 text-emerald-500" />
@@ -163,7 +163,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         </div>
 
         {/* Permission + Audio Controls */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D12] p-3 space-y-2.5">
+        <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5">
               {perm === "granted" ? (
@@ -190,7 +190,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#D5DFEC] dark:border-[#24334F]">
             <button
               type="button"
               onClick={toggleSound}
@@ -239,7 +239,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         </div>
 
         {/* Alert List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 pr-1">
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#24334F] pr-1">
           {alerts.length === 0 ? (
             <p className="text-xs text-slate-500 py-10 text-center">
               {lang === "bn" ? "এখনো কোনো অ্যালার্ট আসেনি।" : "No alerts yet."}
@@ -275,7 +275,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     </button>
                   </div>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{a.body}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300/90 leading-relaxed">{a.body}</p>
               </div>
             ))
           )}

@@ -177,7 +177,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
 
   if (employee.status === "PENDING") {
     return (
-      <div className="max-w-lg mx-auto rounded-2xl border border-amber-500/35 bg-white dark:bg-[#111714] p-6 space-y-4">
+      <div className="max-w-lg mx-auto rounded-2xl border border-amber-500/35 bg-white dark:bg-[#131C31] p-6 space-y-4">
         <div className="flex items-center gap-3 text-amber-500">
           <Clock className="w-6 h-6 shrink-0" />
           <div>
@@ -207,7 +207,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
 
   if (employee.status === "SUSPENDED") {
     return (
-      <div className="max-w-lg mx-auto rounded-2xl border border-rose-500/35 bg-white dark:bg-[#111714] p-6 space-y-4">
+      <div className="max-w-lg mx-auto rounded-2xl border border-rose-500/35 bg-white dark:bg-[#131C31] p-6 space-y-4">
         <div className="flex items-center gap-3 text-rose-500">
           <AlertTriangle className="w-6 h-6 shrink-0" />
           <h2 className="text-base font-bold">
@@ -291,7 +291,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
 
       {/* Shift & Wage Hero Card */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5">
+        <div className="lg:col-span-2 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs text-zinc-500">
@@ -360,7 +360,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
         </div>
 
         {/* 1-Tap SOS / Alert to Admin */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3">
           <div className="flex items-center gap-2 text-rose-500">
             <ShieldAlert className="w-4 h-4" />
             <h2 className="text-sm font-semibold">
@@ -407,7 +407,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
               value={sosMsg}
               onChange={(e) => setSosMsg(e.target.value)}
               placeholder={lang === "bn" ? "জরুরি বার্তা লিখুন..." : "Custom urgent note..."}
-              className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+              className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
             />
             <button
               type="button"
@@ -423,7 +423,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
 
       {/* Incoming Admin Alerts & Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-emerald-500" />
             <h2 className="text-sm font-semibold">
@@ -486,7 +486,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
         </div>
 
         {/* Submit Request to Admin */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
           <h2 className="text-sm font-semibold">
             {lang === "bn" ? "অ্যাডমিনের কাছে আবেদন পাঠান" : "Submit Request to Admin"}
           </h2>
@@ -496,7 +496,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
               <select
                 value={reqType}
                 onChange={(e) => setReqType(e.target.value as StaffRequestType)}
-                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               >
                 <option value="OUTSIDE_WORK">{lang === "bn" ? "বাইরে ব্যবসায়িক কাজ" : "Outside Business Errand"}</option>
                 <option value="LEAVE">{lang === "bn" ? "ছুটির আবেদন" : "Leave Request"}</option>
@@ -509,7 +509,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
                 value={reqMinutes}
                 onChange={(e) => setReqMinutes(e.target.value)}
                 placeholder={lang === "bn" ? "সময় (মিনিট)" : "Minutes"}
-                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
 
@@ -519,7 +519,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
               value={reqTitle}
               onChange={(e) => setReqTitle(e.target.value)}
               placeholder={lang === "bn" ? "আবেদনের বিষয়" : "Request subject"}
-              className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+              className="w-full h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
             />
 
             <textarea
@@ -528,7 +528,7 @@ export const EmployeePanelView: React.FC<EmployeePanelViewProps> = ({
               value={reqReason}
               onChange={(e) => setReqReason(e.target.value)}
               placeholder={lang === "bn" ? "কারণ বিস্তারিত লিখুন..." : "Reason & details..."}
-              className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+              className="w-full p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
             />
 
             <button

@@ -854,7 +854,7 @@ export default function App() {
                 onToast={showToast}
               />
             ) : !workspace ? (
-              <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#070B0E] text-slate-900 dark:text-slate-100 gap-4 animate-stm-fade-up">
+              <div className="min-h-screen flex flex-col items-center justify-center bg-[#EEF2F7] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100 gap-4 animate-stm-fade-up">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 animate-stm-float">
                   <Store className="w-6 h-6" />
                 </div>
@@ -948,9 +948,9 @@ export default function App() {
 
   return (
     <LocationGateOverlay lang={lang}>
-      <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row">
+      <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#0D1310] p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#D5DFEC] dark:border-[#24334F] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md p-5 pt-[calc(1.25rem+var(--stm-safe-top))] justify-between sticky top-0 h-screen no-print">
         <div className="space-y-6">
           <div className="flex items-center justify-between gap-2 px-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1024,7 +1024,7 @@ export default function App() {
         <OfflineIndicator lang={lang} />
 
         {/* Mobile Compact Top App Bar (PWA Install + Alert Bell) */}
-        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 bg-white/95 dark:bg-[#0D1310]/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 no-print">
+        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 bg-white/92 dark:bg-[#0F172A]/90 backdrop-blur-md border-b border-[#D5DFEC] dark:border-[#24334F] shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
               <Store className="w-4 h-4" />
@@ -1277,7 +1277,7 @@ export default function App() {
       </div>
 
       {/* Mobile Fixed Bottom Navigation (64px <= 15% mobile viewport height) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0D1310]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-6 items-center no-print">
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md border-t border-[#D5DFEC] dark:border-[#24334F] shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)] grid grid-cols-6 items-center no-print">
         {navItems.map(({ key, label, Icon }) => {
           const active = activeTab === key;
           return (
@@ -1308,7 +1308,7 @@ export default function App() {
       {/* Alert Drawer Modal */}
       {alertDrawerOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 no-print animate-stm-backdrop">
-          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4 max-h-[82vh] flex flex-col animate-stm-modal">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl stm-card p-6 space-y-4 max-h-[82vh] flex flex-col animate-stm-modal">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Bell className="w-4 h-4 text-emerald-500" />

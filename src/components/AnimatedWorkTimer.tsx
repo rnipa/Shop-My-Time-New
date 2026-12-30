@@ -55,7 +55,7 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
   const accentText = isOutside
     ? "text-amber-500"
     : isActive
-      ? "text-emerald-700 dark:text-[#34D399]"
+      ? "text-emerald-700 dark:text-teal-300"
       : "text-slate-700 dark:text-slate-200";
 
   const showClockDigits = isActive || isOutside || alwaysShowClock;
@@ -71,8 +71,8 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
             r={ringRadius}
             fill="none"
             stroke="currentColor"
-            className="text-slate-200 dark:text-slate-800"
-            strokeWidth="4"
+            className="text-slate-200/90 dark:text-[#24334F]"
+            strokeWidth="4.5"
           />
           <circle
             cx="32"
@@ -80,10 +80,11 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
             r={ringRadius}
             fill="none"
             stroke={accentStroke}
-            strokeWidth="4"
+            strokeWidth="4.5"
             strokeLinecap="round"
             strokeDasharray={ringCirc}
             strokeDashoffset={ringOffset}
+            style={isActive || isOutside ? { filter: `drop-shadow(0 0 4px ${isOutside ? "rgba(245,158,11,0.5)" : "rgba(16,185,129,0.5)"})` } : undefined}
             className="transition-[stroke-dashoffset] duration-500 ease-out"
           />
         </svg>
@@ -99,10 +100,10 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
               <path
                 d="M 32 3 A 29 29 0 0 1 61 32"
                 fill="none"
-                stroke={isOutside ? "#FBBF24" : "#34D399"}
-                strokeWidth="2"
+                stroke={isOutside ? "#FBBF24" : "#2DD4BF"}
+                strokeWidth="2.2"
                 strokeLinecap="round"
-                strokeOpacity="0.85"
+                strokeOpacity="0.9"
               />
             </svg>
             <svg
@@ -114,8 +115,8 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
                 <circle
                   cx="32"
                   cy="3"
-                  r="2.3"
-                  fill={isOutside ? "#FBBF24" : "#34D399"}
+                  r="2.6"
+                  fill={isOutside ? "#FBBF24" : "#2DD4BF"}
                 />
               </g>
             </svg>

@@ -182,7 +182,7 @@ export const KamlaWorkerScene: React.FC<KamlaWorkerSceneProps> = ({
               ? "ট্যাপ করলে মজার কথা বদলাবে"
               : "Tap character for a funny line"
         }
-        className="group relative block w-full text-left rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-gradient-to-b from-sky-100/90 via-emerald-50/75 to-amber-50/85 dark:from-[#0A1721] dark:via-[#0D1E18] dark:to-[#17160F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-transform active:scale-[0.995]"
+        className="group relative block w-full text-left rounded-xl border border-[#D5DFEC] dark:border-[#2A3D5E] overflow-hidden bg-gradient-to-b from-sky-200/85 via-emerald-100/75 to-amber-100/80 dark:from-[#0C1F38] dark:via-[#0E2B2A] dark:to-[#211C12] shadow-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 transition-transform active:scale-[0.995]"
       >
         <svg
           viewBox="0 0 360 116"

@@ -170,7 +170,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
   if (!firebaseUser) {
     return (
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-7 space-y-5">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-7 space-y-5">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
               <Shield className="w-6 h-6" />
@@ -282,7 +282,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
 
   if (!employee) {
     return (
-      <div className="max-w-lg mx-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+      <div className="max-w-lg mx-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
         <div className="flex items-center gap-2 text-emerald-500">
           <KeyRound className="w-5 h-5" />
           <h2 className="text-base font-bold">
@@ -305,7 +305,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
               value={joinName}
               onChange={(e) => setJoinName(e.target.value)}
               placeholder={firebaseUser.displayName || "Name"}
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -315,7 +315,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
                 type="text"
                 value={joinDesignation}
                 onChange={(e) => setJoinDesignation(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs"
               />
             </div>
             <div>
@@ -324,7 +324,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
                 type="tel"
                 value={joinPhone}
                 onChange={(e) => setJoinPhone(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
           </div>
@@ -337,7 +337,7 @@ export const TeamWorkspaceView: React.FC<TeamWorkspaceViewProps> = ({
               value={joinInviteCode}
               onChange={(e) => setJoinInviteCode(e.target.value.toUpperCase())}
               placeholder="STM_XXXXX"
-              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+              className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
             />
           </div>
 

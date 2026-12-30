@@ -39,8 +39,8 @@ export const ApkAuthBridge: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#090D0B] text-zinc-100 flex items-center justify-center p-5">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111714] p-7 space-y-5 shadow-xl">
+    <div className="min-h-screen bg-[#0B1120] text-zinc-100 flex items-center justify-center p-5">
+      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#131C31] p-7 space-y-5 shadow-xl">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
             <Store className="w-6 h-6" />
@@ -75,7 +75,7 @@ export const ApkAuthBridge: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-xl border border-zinc-800 bg-[#090D0B] p-4 space-y-2 text-xs text-zinc-300 leading-relaxed">
+            <div className="rounded-xl border border-zinc-800 bg-[#0B1120] p-4 space-y-2 text-xs text-zinc-300 leading-relaxed">
               <div className="flex items-center gap-2 text-emerald-400 font-semibold">
                 <Shield className="w-4 h-4 shrink-0" />
                 <span>নিরাপদ Google সাইন-ইন</span>

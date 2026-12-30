@@ -458,7 +458,7 @@ export const AnalyticsView: React.FC<{
             onClick={() => setSubTab(key)}
             className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               subTab === key
-                ? "bg-white dark:bg-[#111714] text-emerald-600 dark:text-emerald-400 shadow-sm"
+                ? "bg-white dark:bg-[#131C31] text-emerald-600 dark:text-emerald-400 shadow-sm"
                 : "text-zinc-600 dark:text-zinc-400"
             }`}
           >
@@ -510,14 +510,14 @@ export const AnalyticsView: React.FC<{
                   type="date"
                   value={customStart}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111714] text-xs font-mono-tabular"
+                  className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#131C31] text-xs font-mono-tabular"
                 />
                 <span className="text-xs text-zinc-500">→</span>
                 <input
                   type="date"
                   value={customEnd}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111714] text-xs font-mono-tabular"
+                  className="h-9 px-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#131C31] text-xs font-mono-tabular"
                 />
               </div>
             )}
@@ -525,25 +525,25 @@ export const AnalyticsView: React.FC<{
 
           {/* Summary KPI Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4">
               <div className="text-xs text-zinc-500">{lang === "bn" ? "দোকানে উপস্থিতি" : "Shop Presence"}</div>
               <div className="text-xl font-bold font-mono-tabular mt-1">
                 {formatDurationCompact(totalPresenceMin, lang, nf)}
               </div>
             </div>
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4">
               <div className="text-xs text-zinc-500">{lang === "bn" ? "মোট ব্যবসায়িক সময়" : "Business Hours"}</div>
               <div className="text-xl font-bold font-mono-tabular text-emerald-500 mt-1">
                 {formatDurationCompact(totalBusinessMin, lang, nf)}
               </div>
             </div>
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4">
               <div className="text-xs text-zinc-500">{lang === "bn" ? "ব্যক্তিগত বাইরে" : "Personal Outside"}</div>
               <div className="text-xl font-bold font-mono-tabular text-amber-500 mt-1">
                 {formatDurationCompact(totalPerOutMin, lang, nf)}
               </div>
             </div>
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-4">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-4">
               <div className="text-xs text-zinc-500">{lang === "bn" ? "লক্ষ্য অর্জন দিন" : "Goals Hit"}</div>
               <div className="text-xl font-bold font-mono-tabular mt-1">
                 {formatNumber(goalHitCount, nf)} / {formatNumber(activeCount, nf)}
@@ -553,28 +553,28 @@ export const AnalyticsView: React.FC<{
 
           {/* Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3">
               <h3 className="text-sm font-semibold">
                 {lang === "bn" ? "দৈনিক কর্মঘণ্টা ও লক্ষ্য" : "Daily Working Hours vs Target"}
               </h3>
               <DailyHoursBarChart data={barData} lang={lang} numberFormat={nf} />
             </div>
 
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3">
               <h3 className="text-sm font-semibold">
                 {lang === "bn" ? "বাইরে কাটানো সময়ের কারণ" : "Outside Time by Reason"}
               </h3>
               <OutsideReasonPieChart slices={outsideSlices} lang={lang} numberFormat={nf} />
             </div>
 
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3">
               <h3 className="text-sm font-semibold">
                 {lang === "bn" ? "উৎপাদনশীলতা স্কোর প্রবণতা" : "Productivity Score Trend"}
               </h3>
               <TrendLineChart points={prodPoints} numberFormat={nf} />
             </div>
 
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-3">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-3">
               <h3 className="text-sm font-semibold">
                 {lang === "bn" ? "মাসিক বিক্রয় বনাম নিট লাভ (৳)" : "Monthly Revenue vs Net Profit (৳)"}
               </h3>
@@ -600,7 +600,7 @@ export const AnalyticsView: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form
             onSubmit={handleSaveIncome}
-            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4"
+            className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">
@@ -620,7 +620,7 @@ export const AnalyticsView: React.FC<{
                   setIsConfirmed(found?.isConfirmed ?? false);
                   setIncSavedMsg("");
                 }}
-                className="h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                className="h-9 px-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
               />
             </div>
 
@@ -634,7 +634,7 @@ export const AnalyticsView: React.FC<{
                   value={revenue}
                   onChange={(e) => setRevenue(e.target.value)}
                   placeholder="0"
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
               <div className="space-y-1">
@@ -646,7 +646,7 @@ export const AnalyticsView: React.FC<{
                   value={cogs}
                   onChange={(e) => setCogs(e.target.value)}
                   placeholder="0"
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
               <div className="space-y-1">
@@ -658,7 +658,7 @@ export const AnalyticsView: React.FC<{
                   value={expenses}
                   onChange={(e) => setExpenses(e.target.value)}
                   placeholder="0"
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
               <div className="space-y-1">
@@ -670,7 +670,7 @@ export const AnalyticsView: React.FC<{
                   value={otherCosts}
                   onChange={(e) => setOtherCosts(e.target.value)}
                   placeholder="0"
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
             </div>
@@ -706,14 +706,14 @@ export const AnalyticsView: React.FC<{
                   value={dailyRev}
                   onChange={(e) => setDailyRev(e.target.value)}
                   placeholder={lang === "bn" ? "আজকের বিক্রি ৳" : "Sales ৳"}
-                  className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
                 <input
                   type="number"
                   value={dailyExp}
                   onChange={(e) => setDailyExp(e.target.value)}
                   placeholder={lang === "bn" ? "খরচ ৳" : "Expense ৳"}
-                  className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="flex-1 h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
                 <button
                   type="button"
@@ -757,7 +757,7 @@ export const AnalyticsView: React.FC<{
           </form>
 
           {/* Calculated Hourly Value Card */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">
                 {lang === "bn" ? "ঘণ্টাপ্রতি আয় ও লাভ বিশ্লেষণ" : "Hourly Revenue & Profit Breakdown"}
@@ -864,7 +864,7 @@ export const AnalyticsView: React.FC<{
       {subTab === "GOALS" && (
         <form
           onSubmit={handleSaveGoals}
-          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-w-2xl"
+          className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5 max-w-2xl"
         >
           <h2 className="text-base font-bold">
             {lang === "bn" ? "দৈনিক, সাপ্তাহিক ও মাসিক লক্ষ্য নির্ধারণ" : "Custom Business Goals"}
@@ -884,7 +884,7 @@ export const AnalyticsView: React.FC<{
                 max={20}
                 value={dailyHrs}
                 onChange={(e) => setDailyHrs(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
             <div className="space-y-1">
@@ -895,7 +895,7 @@ export const AnalyticsView: React.FC<{
                 max={140}
                 value={weeklyHrs}
                 onChange={(e) => setWeeklyHrs(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
             <div className="space-y-1">
@@ -906,7 +906,7 @@ export const AnalyticsView: React.FC<{
                 max={600}
                 value={monthlyHrs}
                 onChange={(e) => setMonthlyHrs(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
           </div>
@@ -918,7 +918,7 @@ export const AnalyticsView: React.FC<{
                 type="time"
                 value={prefStart}
                 onChange={(e) => setPrefStart(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
             <div className="space-y-1">
@@ -927,7 +927,7 @@ export const AnalyticsView: React.FC<{
                 type="time"
                 value={prefEnd}
                 onChange={(e) => setPrefEnd(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
             <div className="space-y-1">
@@ -938,7 +938,7 @@ export const AnalyticsView: React.FC<{
                 max={240}
                 value={breakMin}
                 onChange={(e) => setBreakMin(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
               />
             </div>
           </div>
@@ -1011,7 +1011,7 @@ export const AnalyticsView: React.FC<{
       {subTab === "COACH" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Smart Productivity Coach */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold">
@@ -1082,7 +1082,7 @@ export const AnalyticsView: React.FC<{
           </div>
 
           {/* Time Leakage Analysis */}
-          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-4">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-4">
             <h2 className="text-sm font-semibold">
               {lang === "bn" ? "সময়ের অপচয় বিশ্লেষণ (Time Leakage)" : "Time Leakage Analysis"}
             </h2>
@@ -1125,7 +1125,7 @@ export const AnalyticsView: React.FC<{
       )}
 
       {subTab === "EXPORT" && (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 space-y-5 max-w-2xl">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 space-y-5 max-w-2xl">
           <div>
             <h2 className="text-base font-bold">
               {lang === "bn" ? "রিপোর্ট ও ডেটা এক্সপোর্ট" : "Reports & Data Export"}

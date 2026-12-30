@@ -28,10 +28,10 @@ export const PinLockScreen: React.FC<{
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-[#090D0B] px-6">
+    <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-[#0B1120] px-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-7 space-y-5"
+        className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-7 space-y-5"
       >
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
@@ -55,7 +55,7 @@ export const PinLockScreen: React.FC<{
           }}
           placeholder="••••"
           autoFocus
-          className="w-full h-12 px-4 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-center text-xl tracking-[0.4em] font-mono-tabular text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className="w-full h-12 px-4 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-center text-xl tracking-[0.4em] font-mono-tabular text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
         />
         {error && <p className="text-xs text-rose-500">{error}</p>}
         <button
@@ -227,8 +227,8 @@ export const OnboardingFlow: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#090D0B] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center p-4 pt-[calc(1rem+var(--stm-safe-top))] sm:p-8 sm:pt-[calc(2rem+var(--stm-safe-top))]">
-      <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111714] p-6 sm:p-8 space-y-6">
+    <div className="min-h-screen bg-zinc-50 dark:bg-[#0B1120] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center p-4 pt-[calc(1rem+var(--stm-safe-top))] sm:p-8 sm:pt-[calc(2rem+var(--stm-safe-top))]">
+      <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131C31] p-6 sm:p-8 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
@@ -346,7 +346,7 @@ export const OnboardingFlow: React.FC<{
                   setFormErr("");
                 }}
                 placeholder={lang === "bn" ? "যেমন: হাসান এন্টারপ্রাইজ" : "e.g., Hasan Enterprise"}
-                className="w-full h-11 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full h-11 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
@@ -359,7 +359,7 @@ export const OnboardingFlow: React.FC<{
                 value={shopAddress}
                 onChange={(e) => setShopAddress(e.target.value)}
                 placeholder={lang === "bn" ? "মিরপুর-১০, ঢাকা" : "Mirpur-10, Dhaka"}
-                className="w-full h-11 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full h-11 px-3.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
@@ -374,7 +374,7 @@ export const OnboardingFlow: React.FC<{
                   max={20}
                   value={dailyHours}
                   onChange={(e) => setDailyHours(Number(e.target.value) || 10)}
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
               <div className="space-y-1">
@@ -385,7 +385,7 @@ export const OnboardingFlow: React.FC<{
                   type="time"
                   value={prefStart}
                   onChange={(e) => setPrefStart(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
               <div className="space-y-1">
@@ -396,7 +396,7 @@ export const OnboardingFlow: React.FC<{
                   type="time"
                   value={prefEnd}
                   onChange={(e) => setPrefEnd(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-sm font-mono-tabular"
+                  className="w-full h-11 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-sm font-mono-tabular"
                 />
               </div>
             </div>
@@ -421,14 +421,14 @@ export const OnboardingFlow: React.FC<{
                   value={lat}
                   onChange={(e) => setLat(e.target.value)}
                   placeholder="Lat (23.8103)"
-                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
                 <input
                   type="text"
                   value={lng}
                   onChange={(e) => setLng(e.target.value)}
                   placeholder="Lng (90.4125)"
-                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
                 <input
                   type="number"
@@ -437,7 +437,7 @@ export const OnboardingFlow: React.FC<{
                   value={radius}
                   onChange={(e) => setRadius(Number(e.target.value) || 15)}
                   placeholder="15m"
-                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#090D0B] text-xs font-mono-tabular"
+                  className="h-10 px-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B1120] text-xs font-mono-tabular"
                 />
               </div>
               {locMsg && <p className="text-xs text-emerald-500">{locMsg}</p>}

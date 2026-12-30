@@ -52,8 +52,8 @@ export class ErrorBoundary extends React.Component<
       this.state.message.toLowerCase().includes("insufficient");
 
     return (
-      <div className="min-h-screen bg-[#090D0B] text-zinc-100 flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#111714] p-6 space-y-4">
+      <div className="min-h-screen bg-[#0B1120] text-zinc-100 flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-rose-500/35 bg-[#131C31] p-6 space-y-4">
           <div className="flex items-center gap-3 text-rose-400">
             <div className="w-10 h-10 rounded-xl bg-rose-500/15 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5" />
@@ -66,7 +66,7 @@ export class ErrorBoundary extends React.Component<
             </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-[#090D0B] p-3 text-xs font-mono-tabular text-zinc-300 space-y-1 break-words">
+          <div className="rounded-xl border border-zinc-800 bg-[#0B1120] p-3 text-xs font-mono-tabular text-zinc-300 space-y-1 break-words">
             <div>{this.state.message}</div>
             {this.state.parsedInfo && (
               <div className="text-[11px] text-zinc-500 pt-1">

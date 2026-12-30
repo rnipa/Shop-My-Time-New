@@ -186,8 +186,8 @@ export const TrendLineChart: React.FC<{
       <path d={linePath} fill="none" stroke="#10B981" strokeWidth={2.5} strokeLinejoin="round" />
       {coords.map((c, idx) => (
         <g key={idx}>
-          <circle cx={c.x} cy={c.y} r={3.5} className="fill-emerald-400 stroke-[#090D0B]" strokeWidth={1.5} />
-          <text x={c.x} y={h - 8} textAnchor="middle" className="fill-zinc-500 text-[10px]">
+          <circle cx={c.x} cy={c.y} r={3.5} className="fill-teal-300 stroke-[#0B1120]" strokeWidth={1.5} />
+          <text x={c.x} y={h - 8} textAnchor="middle" className="fill-slate-500 text-[10px]">
             {c.label}
           </text>
         </g>
