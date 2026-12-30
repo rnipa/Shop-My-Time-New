@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   BarChart3,
@@ -24,6 +25,7 @@ import {
   MinusCircle,
   Moon,
   MoreHorizontal,
+  Palette,
   Plus,
   PlusCircle,
   Printer,
@@ -133,9 +135,11 @@ import {
 } from "./AdminPinLock";
 import {
   AttendanceHeatmapCalendar,
+  CelebrationBurst,
   ColorPalettePicker,
   EmployeeAvatar,
   EmptyStateCard,
+  ThemeStudioModal,
 } from "./UiEnhancements";
 import { MonthlyPayrollReportModal } from "./MonthlyPayrollReportModal";
 import {
@@ -201,6 +205,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [tab, setTab] = useState<AdminNavTab>("OVERVIEW");
   const [busy, setBusy] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [themeStudioOpen, setThemeStudioOpen] = useState(false);
+  const [burstKey, setBurstKey] = useState(0);
+  const triggerBurst = useCallback(() => setBurstKey((k) => k + 1), []);
   const { unreadCount } = useAlertCenterState();
   const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<"DISCONNECTED" | "SYNCING" | "LIVE" | "ERROR">(
@@ -1544,20 +1551,27 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   key={key}
                   type="button"
                   onClick={() => setTab(key)}
-                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-all duration-150 active:scale-[0.98] ${
+                  className={`relative w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-colors ${
                     active
-                      ? "stm-btn-primary text-white font-semibold"
+                      ? "text-white font-semibold"
                       : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5"
                   }`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
+                  {active && (
+                    <motion.span
+                      layoutId="adminSidebarPill"
+                      transition={{ type: "spring", stiffness: 400, damping: 32 }}
+                      className="absolute inset-0 rounded-xl stm-btn-primary"
+                    />
+                  )}
+                  <span className="flex items-center gap-3 min-w-0 relative z-10">
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{label}</span>
                   </span>
                   {key === "REQUESTS" && pendingRequests.length > 0 && (
                     <span
-                      className={`text-xs font-mono-tabular font-bold ${
-                        active ? "text-[#6EE7B7]" : "text-amber-500"
+                      className={`text-xs font-mono-tabular font-bold relative z-10 ${
+                        active ? "text-white" : "text-amber-500"
                       }`}
                     >
                       {formatNumber(pendingRequests.length, nf)}
@@ -1569,18 +1583,30 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           </nav>
         </div>
 
-        <div className="space-y-2.5 pt-4 border-t border-[#DDE4F0] dark:border-[#22304D]">
+        <div className="space-y-2.5 pt-4 border-t border-[#DDE4F0] dark:border-white/10">
           <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-[11px] font-semibold text-slate-500">
-              {lang === "bn" ? "থিম রঙ" : "Palette"}
-            </span>
-            <ColorPalettePicker compact lang={lang} onToast={onToast} />
+            <button
+              type="button"
+              onClick={() => setThemeStudioOpen(true)}
+              className="text-[11px] font-bold stm-accent-text hover:underline inline-flex items-center gap-1"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>{lang === "bn" ? "থিম স্টুডিও" : "Themes"}</span>
+            </button>
+            <ColorPalettePicker
+              compact
+              lang={lang}
+              onToast={(msg) => {
+                triggerBurst();
+                onToast(msg);
+              }}
+            />
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleLanguage}
-              className="flex-1 min-h-[38px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5"
+              className="flex-1 min-h-[38px] rounded-xl border border-[#DDE4F0] dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/5"
             >
               {lang === "bn" ? "English" : "বাংলা"}
             </button>
@@ -1588,7 +1614,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               type="button"
               onClick={onToggleTheme}
               aria-label="Theme"
-              className="min-h-[38px] min-w-[38px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
+              className="min-h-[38px] min-w-[38px] rounded-xl border border-[#DDE4F0] dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
             >
               {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
             </button>
@@ -1596,7 +1622,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           <button
             type="button"
             onClick={onSignOut}
-            className="w-full min-h-[42px] rounded-xl border border-[#DDE4F0] dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/30 text-xs font-semibold inline-flex items-center justify-center gap-2"
+            className="w-full min-h-[42px] rounded-xl border border-[#DDE4F0] dark:border-white/15 hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/30 text-xs font-semibold inline-flex items-center justify-center gap-2"
           >
             <LogOut className="w-4 h-4" />
             <span>{lang === "bn" ? "সাইন আউট" : "Sign Out"}</span>
@@ -1607,8 +1633,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Mobile Top Bar (Frosted Glass) */}
-        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.5rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 no-print">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="lg:hidden sticky top-0 z-30 min-h-[calc(3.7rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-3.5 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
             <div className="w-8 h-8 rounded-lg stm-btn-primary text-white flex items-center justify-center shrink-0">
               <Shield className="w-4 h-4" />
             </div>
@@ -1621,17 +1647,26 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               onClick={() => setNotifOpen(true)}
               title={lang === "bn" ? "অ্যালার্ট ও নোটিফিকেশন" : "Alerts"}
             />
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => setThemeStudioOpen(true)}
+              aria-label={lang === "bn" ? "থিম ও পছন্দসমূহ" : "Theme Studio"}
+              className="min-h-[38px] min-w-[38px] px-2 rounded-xl border border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)] stm-accent-text flex items-center justify-center gap-1 text-xs font-bold"
+            >
+              <Palette className="w-4 h-4 shrink-0" />
+            </motion.button>
             <button
               type="button"
               onClick={onToggleLanguage}
-              className="min-h-[36px] px-2.5 rounded-lg border border-[#D5DFEC] dark:border-slate-700 text-[11px] font-semibold"
+              className="hidden sm:inline-flex min-h-[38px] px-2.5 rounded-xl border border-[#D5DFEC] dark:border-white/15 text-[11px] font-semibold items-center"
             >
               {lang === "bn" ? "EN" : "বাং"}
             </button>
             <button
               type="button"
               onClick={onToggleTheme}
-              className="min-h-[36px] min-w-[36px] rounded-lg border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center"
+              className="hidden sm:flex min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-white/15 items-center justify-center"
             >
               {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
             </button>
@@ -1639,18 +1674,18 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               type="button"
               onClick={onSignOut}
               aria-label="Sign Out"
-              className="min-h-[36px] min-w-[36px] rounded-lg border border-[#D5DFEC] dark:border-slate-700 text-rose-500 flex items-center justify-center"
+              className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-white/15 text-rose-500 flex items-center justify-center"
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 pb-24 lg:pb-10 space-y-6">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-8 py-5 sm:py-6 pb-28 lg:pb-12 space-y-6">
           {/* Top Page Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-medium text-emerald-700 dark:text-[#34D399] flex flex-wrap items-center gap-2">
+              <div className="text-xs font-semibold stm-accent-text flex flex-wrap items-center gap-2">
                 <span>{currentUser.name}</span>
                 <span aria-hidden="true">·</span>
                 <span>{currentUser.position}</span>
@@ -1671,6 +1706,15 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 onClick={() => setNotifOpen(true)}
                 title={lang === "bn" ? "অ্যালার্ট ও নোটিফিকেশন" : "Alerts & Notifications"}
               />
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setThemeStudioOpen(true)}
+                className="min-h-[42px] px-3 rounded-xl border border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)] stm-accent-text text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span>{lang === "bn" ? "থিম কালার" : "Themes"}</span>
+              </motion.button>
               {firebaseUser ? (
                 <button
                   type="button"
@@ -1922,9 +1966,17 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             </div>
           )}
 
+          <AnimatePresence mode="wait">
           {/* ==================== TAB 1: OVERVIEW ==================== */}
           {tab === "OVERVIEW" && (
-            <div key="OVERVIEW" className="space-y-6 animate-stm-fade-up">
+            <motion.div
+              key="OVERVIEW"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-6"
+            >
               {recentIntegrityAlerts.length > 0 && (
                 <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
@@ -2286,12 +2338,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* ==================== TAB 2: EMPLOYEES & PAYROLL ==================== */}
           {tab === "EMPLOYEES" && (
-            <div key="EMPLOYEES" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
+            <motion.div
+              key="EMPLOYEES"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-2xl stm-card p-5 space-y-4"
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -2674,12 +2733,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
 
           {/* ==================== TAB 3: FULL REPORTS & HISTORY ==================== */}
           {tab === "REPORTS" && (
-            <div key="REPORTS" className="space-y-5 animate-stm-fade-up">
+            <motion.div
+              key="REPORTS"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-5"
+            >
               {/* Sub-view switcher + Export actions */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#131C31] border border-[#D5DFEC] dark:border-[#24334F] overflow-x-auto max-w-full">
@@ -3101,12 +3167,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
 
           {/* ==================== TAB 4: SHIFT TEMPLATES & OVERNIGHT RULES ==================== */}
           {tab === "SHIFTS" && (
-            <div key="SHIFTS" className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-stm-fade-up">
+            <motion.div
+              key="SHIFTS"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="grid grid-cols-1 lg:grid-cols-12 gap-6"
+            >
               <div className="lg:col-span-7 rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -3299,12 +3372,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   <span>{shiftEditor ? (lang === "bn" ? "শিফট আপডেট" : "Update Shift") : (lang === "bn" ? "শিফট সংরক্ষণ" : "Add Shift Template")}</span>
                 </button>
               </form>
-            </div>
+            </motion.div>
           )}
 
           {/* ==================== TAB 5: REQUESTS & NOTICES ==================== */}
           {tab === "REQUESTS" && (
-            <div key="REQUESTS" className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-stm-fade-up">
+            <motion.div
+              key="REQUESTS"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+            >
               <div className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-bold">
@@ -3690,12 +3770,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* ==================== TAB 6: SHOP SETTINGS, GEOFENCE & BACKUP ==================== */}
           {tab === "SETTINGS" && (
-            <div key="SETTINGS" className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-stm-fade-up">
+            <motion.div
+              key="SETTINGS"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="grid grid-cols-1 lg:grid-cols-3 gap-6"
+            >
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -3895,13 +3982,14 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   onToast={onToast}
                 />
               </div>
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
         </main>
       </div>
 
-      {/* Mobile Bottom Nav (Frosted Glass) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 stm-glass-header border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.4)] grid grid-cols-6 items-center px-1 no-print">
+      {/* Mobile Bottom Nav (High-Opacity Anti-Overlap Glass) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom,0px)] stm-glass-nav border-t shadow-[0_-8px_28px_rgba(15,23,42,0.12)] dark:shadow-[0_-8px_32px_rgba(0,0,0,0.65)] grid grid-cols-6 items-center px-1 py-1 no-print">
         {navItems.map(({ key, label, Icon }) => {
           const active = tab === key;
           return (
@@ -3909,14 +3997,21 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+              className={`relative min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-transform active:scale-95 ${
                 active
-                  ? "text-[var(--stm-accent)] bg-[var(--stm-accent-soft)] font-bold"
-                  : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                  ? "stm-accent-text font-bold"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] truncate max-w-[54px]">{label}</span>
+              {active && (
+                <motion.span
+                  layoutId="adminMobileNavPill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-[var(--stm-accent-soft)] border border-[var(--stm-hero-border)]"
+                />
+              )}
+              <Icon className="w-5 h-5 relative z-10" />
+              <span className="text-[10px] truncate max-w-[54px] relative z-10">{label}</span>
             </button>
           );
         })}
@@ -4714,6 +4809,25 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         statsByEmployee={statsByEmployee}
         onToast={onToast}
       />
+
+      <ThemeStudioModal
+        open={themeStudioOpen}
+        onClose={() => setThemeStudioOpen(false)}
+        lang={lang}
+        isDarkTheme={prefs.theme === "dark"}
+        onToggleTheme={onToggleTheme}
+        onToggleLanguage={onToggleLanguage}
+        onRefresh={() => void onRefresh()}
+        onToast={(msg) => {
+          triggerBurst();
+          onToast(msg);
+        }}
+        extraControls={
+          <VoiceAlertToggleButton lang={lang} onToast={onToast} />
+        }
+      />
+
+      <CelebrationBurst triggerKey={burstKey} />
     </div>
   );
 };

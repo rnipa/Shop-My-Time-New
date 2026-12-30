@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Calendar,
   Check,
@@ -6,7 +7,12 @@ import {
   ChevronRight,
   LogIn,
   LogOut,
+  Moon,
   Palette,
+  RefreshCw,
+  Sparkles,
+  Sun,
+  X,
 } from "lucide-react";
 import { LanguageCode, NumberFormatMode } from "../types/domain";
 import { TeamAttendanceLog } from "../types/team";
@@ -33,7 +39,7 @@ const AVATAR_TONES = [
   "from-emerald-600 to-teal-500",
   "from-amber-600 to-orange-500",
   "from-sky-600 to-cyan-500",
-  "from-violet-600 to-indigo-500",
+  "from-violet-600 to-fuchsia-500",
   "from-rose-600 to-pink-500",
 ];
 
@@ -72,30 +78,32 @@ export const EmployeeAvatar: React.FC<{
         : "w-10 h-10 text-sm";
   const ringClass =
     status === "live"
-      ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-[#111A2E]"
+      ? "ring-2 ring-emerald-400 ring-offset-2 ring-offset-white dark:ring-offset-[#0E1E38]"
       : status === "warning"
-        ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-white dark:ring-offset-[#111A2E]"
-        : "ring-1 ring-slate-300 dark:ring-slate-700";
+        ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-white dark:ring-offset-[#0E1E38]"
+        : "ring-1 ring-slate-300 dark:ring-white/20";
 
   const dotColor =
     status === "live"
-      ? "bg-emerald-500"
+      ? "bg-emerald-400"
       : status === "warning"
-        ? "bg-amber-500"
+        ? "bg-amber-400"
         : "bg-slate-400";
 
   return (
-    <div
+    <motion.div
+      whileHover={{ scale: 1.05 }}
+      whileTap={{ scale: 0.94 }}
       className={`relative shrink-0 rounded-full ${dim} ${ringClass} bg-gradient-to-br ${grad} text-white font-extrabold flex items-center justify-center select-none shadow-sm`}
       title={title}
       aria-label={name}
     >
       <span className="leading-none">{initials.toUpperCase()}</span>
       <span
-        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#111A2E] ${dotColor}`}
+        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#0E1E38] ${dotColor}`}
         aria-hidden="true"
       />
-    </div>
+    </motion.div>
   );
 };
 
@@ -160,30 +168,38 @@ export const SlideToClockButton: React.FC<{
   const progress = maxTravelRef.current > 0 ? Math.min(1, dragX / maxTravelRef.current) : 0;
 
   return (
-    <div
+    <motion.div
       ref={trackRef}
+      whileTap={{ scale: 0.99 }}
       className={`relative h-[52px] rounded-2xl overflow-hidden select-none border transition-colors ${
         checkedIn
           ? "border-amber-500/45 bg-amber-500/10 dark:bg-amber-500/12"
-          : "border-emerald-500/45 bg-emerald-500/10 dark:bg-emerald-500/12"
+          : "border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)]"
       }`}
     >
       {/* Dynamic progress fill */}
       <div
         className={`absolute inset-y-0 left-0 transition-opacity ${
-          checkedIn
-            ? "bg-gradient-to-r from-amber-500/35 to-orange-500/40"
-            : "bg-gradient-to-r from-indigo-500/30 via-emerald-500/35 to-teal-500/40"
+          checkedIn ? "bg-gradient-to-r from-amber-500/35 to-orange-500/40" : ""
         }`}
-        style={{ width: `${Math.min(100, progress * 100 + 18)}%`, opacity: progress > 0.02 ? 1 : 0.25 }}
+        style={{
+          width: `${Math.min(100, progress * 100 + 18)}%`,
+          opacity: progress > 0.02 ? 1 : 0.25,
+          ...(checkedIn ? {} : { backgroundImage: "var(--stm-btn-grad)" }),
+        }}
       />
+
+      {/* Subtle guiding shimmer */}
+      {!busy && progress === 0 && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-30">
+          <div className="h-full w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-stm-shimmer" />
+        </div>
+      )}
 
       {/* Instructional label */}
       <div
-        className={`absolute inset-0 flex items-center justify-center pl-10 pr-4 text-xs font-bold tracking-tight pointer-events-none transition-opacity ${
-          checkedIn
-            ? "text-amber-700 dark:text-amber-200"
-            : "text-emerald-800 dark:text-emerald-200"
+        className={`absolute inset-0 flex items-center justify-center pl-11 pr-3 text-xs font-bold tracking-tight pointer-events-none transition-opacity ${
+          checkedIn ? "text-amber-700 dark:text-amber-200" : "stm-accent-text"
         }`}
         style={{ opacity: Math.max(0.15, 1 - progress * 1.1) }}
       >
@@ -244,12 +260,12 @@ export const SlideToClockButton: React.FC<{
           <LogIn className="w-4 h-4" />
         )}
       </button>
-    </div>
+    </motion.div>
   );
 };
 
 /* ============================================================================
- * 3. ColorPalettePicker — 3-Theme Live Switcher (Indigo / Graphite / Teal)
+ * 3. ColorPalettePicker & ThemeStudioModal — 6 Distinct Interactive Color Themes
  * ============================================================================ */
 export function useColorPalette(): [ColorPaletteId, (next: ColorPaletteId) => void] {
   const [palette, setPaletteState] = useState<ColorPaletteId>(() => getStoredColorPalette());
@@ -283,27 +299,29 @@ export const ColorPalettePicker: React.FC<{
     if (onToast) {
       onToast(
         lang === "bn"
-          ? `থিম পরিবর্তন করা হয়েছে: ${label}`
-          : `Color theme updated: ${label}`
+          ? `কালার থিম চালু হয়েছে: ${label}`
+          : `Color theme applied: ${label}`
       );
     }
   };
 
   if (compact) {
     return (
-      <div className="flex items-center gap-1.5" role="group" aria-label={lang === "bn" ? "রঙের থিম" : "Color theme"}>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={lang === "bn" ? "রঙের থিম" : "Color theme"}>
         {COLOR_PALETTES.map((opt) => {
           const active = palette === opt.id;
           return (
-            <button
+            <motion.button
               key={opt.id}
               type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.9 }}
               onClick={() => handleSelect(opt.id, lang === "bn" ? opt.labelBn : opt.labelEn)}
               title={lang === "bn" ? opt.labelBn : opt.labelEn}
               aria-label={lang === "bn" ? opt.labelBn : opt.labelEn}
-              className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform active:scale-95 ${
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-shadow ${
                 active
-                  ? "ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111A2E] ring-slate-900 dark:ring-white scale-105"
+                  ? "ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#0E1E38] ring-slate-900 dark:ring-white shadow-md"
                   : "opacity-80 hover:opacity-100"
               }`}
               style={{
@@ -311,7 +329,7 @@ export const ColorPalettePicker: React.FC<{
               }}
             >
               {active && <Check className="w-3.5 h-3.5 text-white drop-shadow" />}
-            </button>
+            </motion.button>
           );
         })}
       </div>
@@ -321,54 +339,232 @@ export const ColorPalettePicker: React.FC<{
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <Palette className="w-4 h-4 text-[var(--stm-accent)]" />
+        <Palette className="w-4 h-4 stm-accent-text" />
         <h3 className="text-sm font-bold">
-          {lang === "bn" ? "অ্যাপের কালার থিম বেছে নিন" : "Choose App Color Theme"}
+          {lang === "bn" ? "পছন্দের কালার থিম বেছে নিন (৬টি থিম)" : "Choose Color Theme (6 Distinct Styles)"}
         </h3>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {COLOR_PALETTES.map((opt) => {
           const active = palette === opt.id;
           return (
-            <button
+            <motion.button
               key={opt.id}
               type="button"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.97 }}
               onClick={() => handleSelect(opt.id, lang === "bn" ? opt.labelBn : opt.labelEn)}
-              className={`text-left rounded-xl border p-3 transition-all active:scale-[0.99] ${
+              className={`text-left rounded-2xl border p-3 transition-colors ${
                 active
-                  ? "border-[var(--stm-accent)] bg-[var(--stm-accent-soft)]"
-                  : "border-[#DDE4F0] dark:border-[#22304D] hover:bg-slate-50 dark:hover:bg-white/5"
+                  ? "border-[var(--stm-accent)] bg-[var(--stm-accent-soft)] shadow-sm"
+                  : "border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
+              {/* Live Mini Theme Preview Strip */}
+              <div
+                className="h-11 rounded-xl p-1.5 flex items-center justify-between mb-2 border border-white/10"
+                style={{
+                  background: `linear-gradient(135deg, ${opt.swatchDarkBg} 0%, ${opt.swatchPrimary} 140%)`,
+                }}
+              >
                 <div className="flex items-center gap-1.5">
                   <span
-                    className="w-5 h-5 rounded-full shadow-xs"
+                    className="w-4 h-4 rounded-full shadow"
                     style={{ background: opt.swatchPrimary }}
                   />
                   <span
-                    className="w-5 h-5 rounded-full -ml-2.5 border-2 border-white dark:border-[#111A2E]"
+                    className="w-4 h-4 rounded-full -ml-2 border border-white/50"
                     style={{ background: opt.swatchSecondary }}
                   />
-                  <span
-                    className="w-4 h-4 rounded-full -ml-2 border-2 border-white dark:border-[#111A2E]"
-                    style={{ background: opt.swatchDarkBg }}
-                  />
                 </div>
-                {active && (
-                  <span className="text-[11px] font-bold text-[var(--stm-accent)] inline-flex items-center gap-0.5">
-                    <Check className="w-3.5 h-3.5" />
-                    {lang === "bn" ? "চালু" : "Active"}
-                  </span>
-                )}
+                <span
+                  className="px-2 py-0.5 rounded-md text-[9px] font-bold text-white shadow-xs"
+                  style={{
+                    background: `linear-gradient(135deg, ${opt.swatchPrimary} 0%, ${opt.swatchSecondary} 100%)`,
+                  }}
+                >
+                  {active ? "✓" : "UI"}
+                </span>
               </div>
-              <div className="text-xs font-bold">{lang === "bn" ? opt.labelBn : opt.labelEn}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-extrabold truncate">
+                  {lang === "bn" ? opt.labelBn : opt.labelEn}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
                 {lang === "bn" ? opt.descBn : opt.descEn}
               </div>
-            </button>
+            </motion.button>
           );
         })}
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 3B. ThemeStudioModal — Mobile-friendly Personal Theme & Quick Preferences Sheet
+ * ============================================================================ */
+export const ThemeStudioModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  lang: LanguageCode;
+  isDarkTheme: boolean;
+  onToggleTheme: () => void;
+  onToggleLanguage: () => void;
+  onRefresh?: () => void;
+  onToast?: (msg: string) => void;
+  extraControls?: React.ReactNode;
+}> = ({
+  open,
+  onClose,
+  lang,
+  isDarkTheme,
+  onToggleTheme,
+  onToggleLanguage,
+  onRefresh,
+  onToast,
+  extraControls,
+}) => {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 no-print"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 40, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 32, scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 380, damping: 30 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl stm-card p-5 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl stm-btn-primary text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold">
+                    {lang === "bn" ? "থিম কালার ও পছন্দসমূহ" : "Theme Studio & Quick Controls"}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {lang === "bn"
+                      ? "আপনার পছন্দের রঙ ও ডার্ক/লাইট মোড বেছে নিন"
+                      : "Customize colors, light/dark look, and quick settings"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={lang === "bn" ? "বন্ধ করুন" : "Close"}
+                className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Dark/Light + Language + Refresh Row */}
+            <div className="grid grid-cols-3 gap-2">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onToggleTheme}
+                className="min-h-[44px] px-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                {isDarkTheme ? (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="truncate">{lang === "bn" ? "লাইট মোড" : "Light Mode"}</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span className="truncate">{lang === "bn" ? "ডার্ক মোড" : "Dark Mode"}</span>
+                  </>
+                )}
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onToggleLanguage}
+                className="min-h-[44px] px-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <span className="truncate">{lang === "bn" ? "Switch to EN" : "বাংলা ভাষা"}</span>
+              </motion.button>
+
+              {onRefresh && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    onRefresh();
+                    onClose();
+                  }}
+                  className="min-h-[44px] px-3 rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{lang === "bn" ? "রিফ্রেশ" : "Refresh"}</span>
+                </motion.button>
+              )}
+            </div>
+
+            {extraControls && <div className="flex flex-wrap items-center gap-2">{extraControls}</div>}
+
+            <ColorPalettePicker lang={lang} onToast={onToast} />
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ============================================================================
+ * 3C. CelebrationBurst — Joyful lightweight spring sparkle burst
+ * ============================================================================ */
+const BURST_PARTICLES = [
+  { x: -64, y: -56, color: "#34D399", size: 8, delay: 0 },
+  { x: 68, y: -52, color: "#38BDF8", size: 9, delay: 0.03 },
+  { x: -42, y: -82, color: "#FBBF24", size: 7, delay: 0.05 },
+  { x: 46, y: -78, color: "#F472B6", size: 8, delay: 0.04 },
+  { x: -82, y: -14, color: "#A78BFA", size: 7, delay: 0.06 },
+  { x: 84, y: -16, color: "#FB923C", size: 8, delay: 0.02 },
+  { x: -24, y: -96, color: "#2DD4BF", size: 6, delay: 0.07 },
+  { x: 22, y: -92, color: "#FACC15", size: 7, delay: 0.05 },
+];
+
+export const CelebrationBurst: React.FC<{ triggerKey: number }> = ({ triggerKey }) => {
+  if (triggerKey <= 0) return null;
+  return (
+    <div
+      key={triggerKey}
+      aria-hidden="true"
+      className="fixed inset-x-0 bottom-28 z-50 flex justify-center pointer-events-none"
+    >
+      <div className="relative">
+        {BURST_PARTICLES.map((p, idx) => (
+          <motion.span
+            key={idx}
+            initial={{ opacity: 1, x: 0, y: 0, scale: 0.4, rotate: 0 }}
+            animate={{ opacity: 0, x: p.x, y: p.y, scale: 1.15, rotate: 180 }}
+            transition={{ duration: 0.72, delay: p.delay, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute rounded-full"
+            style={{
+              width: p.size,
+              height: p.size,
+              backgroundColor: p.color,
+              boxShadow: `0 0 8px ${p.color}`,
+            }}
+          />
+        ))}
       </div>
     </div>
   );
@@ -485,10 +681,10 @@ export const AttendanceHeatmapCalendar: React.FC<{
   const activeCell = monthData.cells.find((c) => c.dateStr === selectedDay) ?? null;
 
   return (
-    <div className="rounded-2xl border border-[#DDE4F0] dark:border-[#22304D] bg-slate-50/70 dark:bg-[#0B1120]/50 p-4 space-y-3">
+    <div className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-black/20 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-[var(--stm-accent)]" />
+          <Calendar className="w-4 h-4 stm-accent-text" />
           <h3 className="text-xs sm:text-sm font-bold">
             {title || (lang === "bn" ? "মাসিক উপস্থিতি ক্যালেন্ডার" : "Monthly Attendance Heatmap")}
           </h3>
@@ -498,7 +694,7 @@ export const AttendanceHeatmapCalendar: React.FC<{
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label={lang === "bn" ? "আগের মাস" : "Previous month"}
-            className="w-8 h-8 rounded-lg border border-[#DDE4F0] dark:border-[#22304D] bg-white dark:bg-[#111A2E] hover:bg-slate-100 dark:hover:bg-white/5 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -507,7 +703,7 @@ export const AttendanceHeatmapCalendar: React.FC<{
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label={lang === "bn" ? "পরের মাস" : "Next month"}
-            className="w-8 h-8 rounded-lg border border-[#DDE4F0] dark:border-[#22304D] bg-white dark:bg-[#111A2E] hover:bg-slate-100 dark:hover:bg-white/5 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -539,26 +735,27 @@ export const AttendanceHeatmapCalendar: React.FC<{
                   : cell.state === "ABSENT"
                     ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25"
                     : cell.state === "OFF"
-                      ? "bg-slate-200/70 dark:bg-slate-800/70 text-slate-500"
-                      : "bg-white/60 dark:bg-[#111A2E]/40 text-slate-400";
+                      ? "bg-slate-200/70 dark:bg-white/10 text-slate-500 dark:text-slate-300"
+                      : "bg-white/60 dark:bg-white/5 text-slate-400";
 
           return (
-            <button
+            <motion.button
               key={cell.dateStr}
               type="button"
+              whileTap={{ scale: 0.92 }}
               onClick={() => setSelectedDay(cell.dateStr)}
-              className={`h-9 sm:h-10 rounded-xl text-xs font-mono-tabular font-bold flex flex-col items-center justify-center transition-transform active:scale-95 ${bg} ${
+              className={`h-9 sm:h-10 rounded-xl text-xs font-mono-tabular font-bold flex flex-col items-center justify-center transition-colors ${bg} ${
                 isSelected ? "ring-2 ring-[var(--stm-accent)] ring-offset-1 ring-offset-transparent" : ""
               } ${isToday && !isSelected ? "underline decoration-2 underline-offset-2" : ""}`}
             >
               <span>{formatNumber(cell.dayNum, nf)}</span>
-            </button>
+            </motion.button>
           );
         })}
       </div>
 
       {/* Compact color-blind friendly legend with explicit counts */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DDE4F0] dark:border-[#22304D] text-[11px] text-slate-600 dark:text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-white/10 text-[11px] text-slate-600 dark:text-slate-300">
         <div className="flex flex-wrap items-center gap-3">
           <span>
             <span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500/60 mr-1 align-middle" />
@@ -581,7 +778,7 @@ export const AttendanceHeatmapCalendar: React.FC<{
 
       {/* Selected Day Inline Summary */}
       {activeCell && (
-        <div className="text-xs rounded-xl bg-white dark:bg-[#111A2E] border border-[#DDE4F0] dark:border-[#22304D] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs rounded-xl stm-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           <span className="font-mono-tabular font-bold">{activeCell.dateStr}</span>
           {activeCell.info ? (
             <span className="font-mono-tabular text-slate-600 dark:text-slate-300">
@@ -678,7 +875,7 @@ export const EmptyStateCard: React.FC<{
   onAction?: () => void;
 }> = ({ icon, title, subtitle, actionLabel, onAction }) => (
   <div className="py-10 px-4 text-center flex flex-col items-center gap-2.5">
-    <div className="w-12 h-12 rounded-2xl bg-[var(--stm-accent-soft)] text-[var(--stm-accent)] flex items-center justify-center">
+    <div className="w-12 h-12 rounded-2xl bg-[var(--stm-accent-soft)] stm-accent-text flex items-center justify-center">
       {icon}
     </div>
     <div className="text-sm font-bold">{title}</div>

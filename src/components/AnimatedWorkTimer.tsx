@@ -1,4 +1,5 @@
 import React from "react";
+import { motion } from "motion/react";
 import { NumberFormatMode } from "../types/domain";
 import { formatDurationCompact, formatNumber } from "../utils/dhakaTime";
 
@@ -51,27 +52,47 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
   const ringOffset = ringCirc * (1 - clampedPct / 100);
   const secAngle = (secs / 60) * 360;
 
-  const accentStroke = isOutside ? "#F59E0B" : isActive ? "#10B981" : "#64748B";
+  const accentStroke = isOutside
+    ? "#F59E0B"
+    : isActive
+      ? "var(--stm-accent-2)"
+      : "var(--stm-accent)";
   const accentText = isOutside
     ? "text-amber-500"
     : isActive
-      ? "text-emerald-700 dark:text-teal-300"
-      : "text-slate-700 dark:text-slate-200";
+      ? "stm-accent-text"
+      : "text-slate-800 dark:text-slate-100";
 
   const showClockDigits = isActive || isOutside || alwaysShowClock;
 
   return (
-    <div className="flex items-center gap-3.5">
+    <div className="flex items-center gap-3.5 min-w-0">
       {/* Animated Orbital Chronometer Ring */}
       <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center">
-        <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90" aria-hidden="true">
+        {/* Breathing aura when live */}
+        {(isActive || isOutside) && (
+          <motion.span
+            aria-hidden="true"
+            animate={{ scale: [0.96, 1.09, 0.96], opacity: [0.28, 0.55, 0.28] }}
+            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+            className="absolute inset-0.5 rounded-full pointer-events-none"
+            style={{
+              background: isOutside ? "rgba(245,158,11,0.22)" : "var(--stm-accent-soft)",
+              boxShadow: isOutside
+                ? "0 0 16px rgba(245,158,11,0.35)"
+                : "0 0 18px var(--stm-accent-glow)",
+            }}
+          />
+        )}
+
+        <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90 relative z-10" aria-hidden="true">
           <circle
             cx="32"
             cy="32"
             r={ringRadius}
             fill="none"
             stroke="currentColor"
-            className="text-slate-200/90 dark:text-[#24334F]"
+            className="text-slate-300/80 dark:text-white/15"
             strokeWidth="4.5"
           />
           <circle
@@ -83,8 +104,15 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
             strokeWidth="4.5"
             strokeLinecap="round"
             strokeDasharray={ringCirc}
-            strokeDashoffset={ringOffset}
-            style={isActive || isOutside ? { filter: `drop-shadow(0 0 4px ${isOutside ? "rgba(245,158,11,0.5)" : "rgba(16,185,129,0.5)"})` } : undefined}
+            strokeDashoffset={clampedPct > 0 ? ringOffset : ringCirc - 4}
+            strokeOpacity={clampedPct > 0 ? 1 : 0.45}
+            style={
+              isActive || isOutside
+                ? {
+                    filter: `drop-shadow(0 0 4px ${isOutside ? "rgba(245,158,11,0.55)" : "var(--stm-accent-glow)"})`,
+                  }
+                : undefined
+            }
             className="transition-[stroke-dashoffset] duration-500 ease-out"
           />
         </svg>
@@ -94,13 +122,13 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
           <>
             <svg
               viewBox="0 0 64 64"
-              className="absolute inset-0 w-full h-full animate-stm-orbit pointer-events-none"
+              className="absolute inset-0 w-full h-full animate-stm-orbit pointer-events-none z-10"
               aria-hidden="true"
             >
               <path
                 d="M 32 3 A 29 29 0 0 1 61 32"
                 fill="none"
-                stroke={isOutside ? "#FBBF24" : "#2DD4BF"}
+                stroke={isOutside ? "#FBBF24" : "var(--stm-accent-2)"}
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeOpacity="0.9"
@@ -108,7 +136,7 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
             </svg>
             <svg
               viewBox="0 0 64 64"
-              className="absolute inset-0 w-full h-full pointer-events-none"
+              className="absolute inset-0 w-full h-full pointer-events-none z-10"
               aria-hidden="true"
             >
               <g transform={`rotate(${secAngle} 32 32)`}>
@@ -116,14 +144,14 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
                   cx="32"
                   cy="3"
                   r="2.6"
-                  fill={isOutside ? "#FBBF24" : "#2DD4BF"}
+                  fill={isOutside ? "#FBBF24" : "var(--stm-accent-2)"}
                 />
               </g>
             </svg>
           </>
         )}
 
-        <span className={`text-[11px] font-mono-tabular font-extrabold ${accentText}`}>
+        <span className="relative z-10 text-[11px] font-mono-tabular font-extrabold stm-accent-text">
           {formatNumber(clampedPct, nf)}%
         </span>
       </div>
@@ -132,7 +160,7 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
       <div className="min-w-0">
         {showClockDigits ? (
           <div
-            className={`font-mono-tabular font-extrabold tracking-tight flex items-baseline ${
+            className={`font-mono-tabular font-extrabold tracking-tight flex items-baseline whitespace-nowrap ${
               size === "lg" ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
             } ${accentText}`}
           >
@@ -149,7 +177,7 @@ export const AnimatedWorkTimer: React.FC<AnimatedWorkTimerProps> = ({
           </div>
         ) : (
           <div
-            className={`font-mono-tabular font-extrabold tracking-tight ${
+            className={`font-mono-tabular font-extrabold tracking-tight whitespace-nowrap ${
               size === "lg" ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
             } ${accentText}`}
           >

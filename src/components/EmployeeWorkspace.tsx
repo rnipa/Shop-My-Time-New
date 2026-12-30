@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   Bell,
@@ -14,6 +15,7 @@ import {
   MapPin,
   Moon,
   Navigation,
+  Palette,
   RefreshCw,
   ScanFace,
   Send,
@@ -88,10 +90,12 @@ import { LiveFaceVerifyModal } from "./LiveFaceVerifyModal";
 import { SalarySlipModal } from "./SalarySlipModal";
 import {
   AttendanceHeatmapCalendar,
+  CelebrationBurst,
   ColorPalettePicker,
   EmployeeAvatar,
   EmptyStateCard,
   SlideToClockButton,
+  ThemeStudioModal,
 } from "./UiEnhancements";
 import { VoiceAlertToggleButton } from "./AutoBackupAndAndroidCard";
 import { triggerVoiceAlert } from "../utils/voiceAlerts";
@@ -163,6 +167,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const [confirmCloseShop, setConfirmCloseShop] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [themeStudioOpen, setThemeStudioOpen] = useState(false);
+  const [burstKey, setBurstKey] = useState(0);
+  const triggerBurst = useCallback(() => setBurstKey((k) => k + 1), []);
   const [salarySlipOpen, setSalarySlipOpen] = useState(false);
   const { unreadCount } = useAlertCenterState();
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<string[]>(() =>
@@ -2036,6 +2043,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         }
         setLocalManualOutDate(dStr);
       }
+      if (res.isCheckedIn) {
+        triggerBurst();
+      }
       const msg = res.isCheckedIn
         ? lang === "bn"
           ? "Check In সম্পন্ন হয়েছে!"
@@ -2161,8 +2171,8 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   return (
     <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-slate-100 flex flex-col">
       {/* Compact Sticky Frosted Glass Top Bar */}
-      <header className="sticky top-0 z-30 min-h-[calc(4rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-4 sm:px-8 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-3 no-print">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-0 z-30 min-h-[calc(3.85rem+var(--stm-safe-top))] pt-[var(--stm-safe-top)] px-3 sm:px-8 stm-glass-header border-b shadow-sm shadow-slate-900/5 flex items-center justify-between gap-2 sm:gap-3 no-print">
+        <div className="flex items-center gap-2.5 flex-1 min-w-0">
           <EmployeeAvatar
             name={currentUser.name}
             seed={currentUser.id}
@@ -2188,7 +2198,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   : "Off shift"
             }
           />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-extrabold tracking-tight truncate">{shop.name}</div>
             <div className="text-[11px] text-slate-500 dark:text-slate-300/90 truncate font-mono-tabular">
               {currentUser.employeeCode} · {currentUser.name}
@@ -2197,7 +2207,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <VoiceAlertToggleButton compact lang={lang} onToast={onToast} />
+          <div className="hidden sm:inline-flex">
+            <VoiceAlertToggleButton compact lang={lang} onToast={onToast} />
+          </div>
           <NotificationBellButton
             unreadCount={unreadCount}
             nf={nf}
@@ -2220,14 +2232,14 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                   });
               }}
               title={cloudSyncError || firebaseUser.email || "Cloud Live Sync"}
-              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 ${
+              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
                 cloudSyncStatus === "ERROR"
                   ? "border-rose-500/40 bg-rose-500/10 text-rose-500"
                   : "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
               }`}
             >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
                 {cloudSyncStatus === "SYNCING"
                   ? lang === "bn"
                     ? "সিঙ্ক..."
@@ -2240,29 +2252,50 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                       ? "লাইভ সিঙ্ক"
                       : "Live Sync"}
               </span>
+              <span className="sm:hidden">
+                {cloudSyncStatus === "SYNCING"
+                  ? "..."
+                  : cloudSyncStatus === "ERROR"
+                    ? "!"
+                    : lang === "bn"
+                      ? "সিঙ্ক"
+                      : "Sync"}
+              </span>
             </button>
           ) : (
             <button
               type="button"
               onClick={handleConnectGoogleSync}
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 text-[11px] font-bold inline-flex items-center gap-1.5"
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>{lang === "bn" ? "লাইভ সিঙ্ক" : "Live Sync"}</span>
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{lang === "bn" ? "লাইভ সিঙ্ক" : "Live Sync"}</span>
+              <span className="sm:hidden">{lang === "bn" ? "সিঙ্ক" : "Sync"}</span>
             </button>
           )}
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            onClick={() => setThemeStudioOpen(true)}
+            aria-label={lang === "bn" ? "থিম ও সেটিংস" : "Theme & Preferences"}
+            title={lang === "bn" ? "৬টি কালার থিম ও পছন্দসমূহ" : "6 Color Themes & Quick Controls"}
+            className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)] stm-accent-text flex items-center justify-center gap-1.5 text-xs font-bold"
+          >
+            <Palette className="w-4 h-4 shrink-0" />
+            <span className="hidden md:inline">{lang === "bn" ? "থিম" : "Theme"}</span>
+          </motion.button>
           <button
             type="button"
             onClick={() => void onRefresh()}
             aria-label="Refresh"
-            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
+            className="hidden sm:flex min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-white/15 items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-slate-700 text-xs font-semibold"
+            className="hidden sm:inline-flex min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-white/15 text-xs font-semibold items-center"
           >
             {lang === "bn" ? "EN" : "বাং"}
           </button>
@@ -2270,22 +2303,23 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             type="button"
             onClick={onToggleTheme}
             aria-label="Theme"
-            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-slate-700 flex items-center justify-center"
+            className="hidden sm:flex min-h-[38px] min-w-[38px] rounded-xl border border-[#D5DFEC] dark:border-white/15 items-center justify-center"
           >
             {prefs.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
           </button>
           <button
             type="button"
             onClick={onSignOut}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-slate-700 hover:bg-rose-500/10 hover:text-rose-500 text-xs font-semibold inline-flex items-center gap-1.5"
+            aria-label={lang === "bn" ? "সাইন আউট" : "Sign Out"}
+            className="min-h-[38px] min-w-[38px] px-2.5 sm:px-3 rounded-xl border border-[#D5DFEC] dark:border-white/15 hover:bg-rose-500/10 hover:text-rose-500 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{lang === "bn" ? "সাইন আউট" : "Sign Out"}</span>
           </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6 pb-28 lg:pb-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6 pb-28 lg:pb-12">
         {/* URGENT ANTI-CHEAT / 3H INACTIVITY FREEZE ALERTS (ONLY WHEN ACTIVE SHIFT IS FROZEN) */}
         {gpsLostAlert && activeSession && (
           <section className="rounded-2xl border-2 border-rose-500 bg-rose-600/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2337,7 +2371,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         )}
 
         {/* #1 TOP: CHARACTER ANIMATION & TODAY'S WORK TIMER */}
-        <section className="rounded-2xl stm-card-hero p-5 sm:p-6 space-y-4 animate-stm-fade-up transition-colors">
+        <motion.section
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className="rounded-2xl stm-card-hero p-4 sm:p-6 space-y-4 transition-colors"
+        >
           {/* Funny Animated Bangladeshi Lungi-Clad Worker / Kamla Scene (Top Visual) */}
           <KamlaWorkerScene
             isWorking={Boolean(activeSession)}
@@ -2345,24 +2384,38 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
             lang={lang}
           />
 
-          <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
-            <div className="space-y-2 min-w-0">
-              <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
-                <Clock className="w-4 h-4" />
-                <span>{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Total Work Time"}</span>
-                {activeSession && (
-                  <span className="ml-1 text-[11px] font-bold text-emerald-600 dark:text-[#34D399]">
-                    {gpsLostAlert || presenceChallenge
-                      ? lang === "bn"
-                        ? "· স্থগিত"
-                        : "· PAUSED"
-                      : lang === "bn"
-                        ? "· লাইভ"
-                        : "· LIVE"}
-                  </span>
-                )}
-              </div>
+          {/* Row 1: Title + Status Pill */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="text-xs font-bold stm-accent-text flex items-center gap-1.5 min-w-0">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span className="truncate">{lang === "bn" ? "আজকের মোট কাজের সময়" : "Today's Work Time"}</span>
+              {activeSession && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-[#34D399] text-[10px] font-extrabold whitespace-nowrap">
+                  {gpsLostAlert || presenceChallenge
+                    ? lang === "bn"
+                      ? "স্থগিত"
+                      : "PAUSED"
+                    : lang === "bn"
+                      ? "লাইভ"
+                      : "LIVE"}
+                </span>
+              )}
+            </div>
 
+            <span
+              className={`px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                activeSession
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "border-slate-400/35 bg-slate-500/12 text-slate-700 dark:text-slate-200"
+              }`}
+            >
+              {activeSession ? (lang === "bn" ? "সক্রিয় শিফট" : "CLOCKED IN") : lang === "bn" ? "অফ ডিউটি" : "OFF DUTY"}
+            </span>
+          </div>
+
+          {/* Row 2: Timer Ring + Right-Aligned Goal/Shift Time */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
               <AnimatedWorkTimer
                 elapsedMs={
                   activeSession
@@ -2378,146 +2431,209 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 lang={lang}
                 size="lg"
               />
-
-              <div className="text-xs text-slate-500 font-mono-tabular">
+              <div className="text-[11px] text-slate-600 dark:text-slate-300/90 font-mono-tabular truncate">
                 {activeSession && todayStats.completedMs > 0 ? (
                   <span>
-                    {lang === "bn" ? "চলমান শিফট:" : "Current Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
-                    {lang === "bn" ? "আগের কাজ:" : "Earlier:"}{" "}
+                    {lang === "bn" ? "চলমান:" : "Shift:"} {formatElapsedTimer(liveExtraMs, nf)} ·{" "}
+                    {lang === "bn" ? "আগে:" : "Prev:"}{" "}
                     {formatDurationCompact(Math.round(todayStats.completedMs / 60000), lang, nf)}
                   </span>
                 ) : (
                   <span>
-                    {lang === "bn" ? "মাস:" : "Month:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
-                    {lang === "bn" ? "সর্বমোট:" : "Total:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+                    {lang === "bn" ? "মাস:" : "Mo:"} {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)} ·{" "}
+                    {lang === "bn" ? "মোট:" : "All:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="text-right">
-              <div className={`text-xs font-bold ${activeSession ? "text-emerald-600 dark:text-[#34D399]" : "text-slate-500"}`}>
-                {activeSession ? (lang === "bn" ? "সক্রিয় শিফট (IN)" : "CLOCKED IN") : lang === "bn" ? "অফ ডিউটি" : "CLOCKED OUT"}
+            <div className="text-right font-mono-tabular shrink-0 space-y-0.5">
+              <div className="text-xs font-extrabold stm-accent-text whitespace-nowrap">
+                {formatNumber(todayPct, nf)}%
               </div>
-              <div className="text-[11px] font-mono-tabular text-slate-500 mt-1">
+              <div className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
                 {todayCheckInLog
                   ? `${formatTimeDhaka(todayCheckInLog.checkInMs, lang, nf)} → ${
                       todayCheckInLog.checkOutMs ? formatTimeDhaka(todayCheckInLog.checkOutMs, lang, nf) : "LIVE"
                     }`
-                  : `${lang === "bn" ? "লক্ষ্য:" : "Goal:"} ${formatNumber(currentUser.workingHours, nf)}h (${formatNumber(todayPct, nf)}%)`}
+                  : `${lang === "bn" ? "লক্ষ্য" : "Goal"} ${formatNumber(currentUser.workingHours, nf)}h`}
               </div>
             </div>
           </div>
 
-          {/* Animated Daily Progress Bar with Shimmer */}
-          <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="relative h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 rounded-full transition-all duration-500 overflow-hidden shadow-sm shadow-emerald-500/30"
-              style={{ width: `${todayPct}%` }}
+          {/* Animated Daily Progress Bar with Theme Gradient */}
+          <div className="w-full h-2.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+            <motion.div
+              className="relative h-full rounded-full overflow-hidden shadow-sm"
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.max(todayPct, activeSession ? 2 : 0)}%` }}
+              transition={{ type: "spring", stiffness: 120, damping: 20 }}
+              style={{ backgroundImage: "var(--stm-btn-grad)" }}
             >
               {(activeSession || todayPct > 0) && (
                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-stm-shimmer" />
               )}
-            </div>
+            </motion.div>
           </div>
 
           {/* Dedicated Today Work Breakdown Row */}
           <div className="grid grid-cols-3 gap-2 font-mono-tabular">
-            <div className="rounded-xl border border-emerald-600/30 bg-emerald-600/10 p-2.5">
-              <div className="text-[10px] font-sans text-emerald-700 dark:text-[#34D399] font-semibold">
-                {lang === "bn" ? "আজকের মোট কাজ" : "Worked Today"}
+            <motion.div
+              whileTap={{ scale: 0.97 }}
+              className="rounded-xl border border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)] p-2.5"
+            >
+              <div className="text-[11px] font-sans stm-accent-text font-bold truncate">
+                {lang === "bn" ? "আজ কাজ" : "Today"}
               </div>
-              <div className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-[#34D399] mt-0.5">
+              <div className="text-xs sm:text-sm font-extrabold stm-accent-text mt-0.5 whitespace-nowrap">
                 {formatDurationCompact(todayTotalMinutes, lang, nf)}
               </div>
-              <div className="text-[10px] text-slate-500">
-                {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sessions"}
+              <div className="text-[10px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                {formatNumber(todayStats.sessionCount, nf)} {lang === "bn" ? "সেশন" : "sess"}
               </div>
-            </div>
-            <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-2.5">
-              <div className="text-[10px] font-sans text-slate-500">
-                {lang === "bn" ? "আজকের লক্ষ্য" : "Daily Target"}
+            </motion.div>
+            <motion.div
+              whileTap={{ scale: 0.97 }}
+              className="rounded-xl stm-card p-2.5"
+            >
+              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-300/90 truncate">
+                {lang === "bn" ? "বাকি লক্ষ্য" : "Target"}
               </div>
-              <div className="text-xs sm:text-sm font-bold mt-0.5">
+              <div className="text-xs sm:text-sm font-extrabold mt-0.5 whitespace-nowrap">
                 {remainingTodayMins === 0
                   ? lang === "bn"
                     ? "লক্ষ্য পূর্ণ!"
                     : "Goal Met!"
                   : lang === "bn"
                     ? `বাকি ${formatDurationCompact(remainingTodayMins, lang, nf)}`
-                    : `${formatDurationCompact(remainingTodayMins, lang, nf)} left`}
+                    : `${formatDurationCompact(remainingTodayMins, lang, nf)}`}
               </div>
-              <div className="text-[10px] text-slate-500">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {formatNumber(todayPct, nf)}% · {formatNumber(currentUser.workingHours, nf)}h
               </div>
-            </div>
-            <div className="rounded-xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50 dark:bg-[#0B1120] p-2.5">
-              <div className="text-[10px] font-sans text-slate-500">
-                {lang === "bn" ? "মাস / সর্বমোট" : "Month / Total"}
+            </motion.div>
+            <motion.div
+              whileTap={{ scale: 0.97 }}
+              className="rounded-xl stm-card p-2.5"
+            >
+              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-300/90 truncate">
+                {lang === "bn" ? "এই মাস" : "Month"}
               </div>
-              <div className="text-xs sm:text-sm font-bold mt-0.5 truncate">
+              <div className="text-xs sm:text-sm font-extrabold mt-0.5 whitespace-nowrap">
                 {formatDurationCompact(stats?.monthMinutes ?? 0, lang, nf)}
               </div>
-              <div className="text-[10px] text-slate-500 truncate">
-                {lang === "bn" ? "মোট:" : "All:"} {formatDurationCompact(stats?.totalMinutes ?? 0, lang, nf)}
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                {lang === "bn" ? "মোট" : "All"} {formatNumber(Math.round(((stats?.totalMinutes ?? 0) / 60) * 10) / 10, nf)}h
               </div>
-            </div>
+            </motion.div>
           </div>
 
-          {/* Weekly 7-Day Attendance Strip */}
+          {/* Weekly 7-Day Attendance Strip (Crisp Localized Day & Status) */}
           {stats?.last7Days && stats.last7Days.length > 0 && (
             <div className="grid grid-cols-7 gap-1.5 pt-1">
-              {stats.last7Days.map((day) => {
+              {stats.last7Days.map((day, idx) => {
                 const boxTone =
                   day.status === "LATE"
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                    ? "border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300"
                     : day.status === "PRESENT"
-                      ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:text-[#34D399]"
+                      ? "border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-[#34D399]"
                       : day.status === "HOLIDAY"
-                        ? "border-slate-300 dark:border-slate-700 text-slate-500"
-                        : "border-rose-500/30 bg-rose-500/5 text-rose-500";
+                        ? "border-slate-300 dark:border-white/15 bg-slate-500/5 text-slate-600 dark:text-slate-300"
+                        : "border-rose-500/35 bg-rose-500/8 text-rose-600 dark:text-rose-400";
+                const [, , ddPart] = day.dateStr.split("-");
+                const dayNum = Number(ddPart || "0");
+                const wkIdx = new Date(`${day.dateStr}T00:00:00Z`).getUTCDay();
+                const wkShortBn = ["রবি", "সোম", "মঙ্গল", "বুধ", "বৃহ", "শুক্র", "শনি"][wkIdx] ?? "";
+                const wkShortEn = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][wkIdx] ?? "";
+                const statusLabel =
+                  day.status === "HOLIDAY"
+                    ? lang === "bn"
+                      ? "ছুটি"
+                      : "Off"
+                    : day.status === "PRESENT"
+                      ? lang === "bn"
+                        ? "উপ."
+                        : "OK"
+                      : day.status === "LATE"
+                        ? lang === "bn"
+                          ? "দেরি"
+                          : "Late"
+                        : lang === "bn"
+                          ? "অব."
+                          : "Abs";
                 return (
-                  <div key={day.dateStr} className={`rounded-xl border p-2 text-center font-mono-tabular ${boxTone}`}>
-                    <div className="text-[10px]">{day.dateStr.slice(5)}</div>
-                    <div className="text-[10px] font-bold mt-0.5">{day.status.slice(0, 4)}</div>
-                    <div className="text-[10px] opacity-80">{Math.round((day.workedMinutes / 60) * 10) / 10}h</div>
-                  </div>
+                  <motion.div
+                    key={day.dateStr}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: idx * 0.03, duration: 0.2 }}
+                    whileTap={{ scale: 0.94 }}
+                    className={`rounded-xl border py-2 px-1 text-center font-mono-tabular ${boxTone}`}
+                  >
+                    <div className="text-[11px] font-extrabold leading-tight whitespace-nowrap">
+                      {formatNumber(dayNum, nf)}
+                    </div>
+                    <div className="text-[9px] font-sans opacity-75 leading-tight whitespace-nowrap">
+                      {lang === "bn" ? wkShortBn : wkShortEn}
+                    </div>
+                    <div className="text-[10px] font-sans font-bold mt-1 whitespace-nowrap">
+                      {statusLabel}
+                    </div>
+                    <div className="text-[9px] opacity-85 whitespace-nowrap">
+                      {formatNumber(Math.round((day.workedMinutes / 60) * 10) / 10, nf)}h
+                    </div>
+                  </motion.div>
                 );
               })}
             </div>
           )}
-        </section>
+        </motion.section>
 
         {/* #2: ROTATING MOTIVATIONAL MESSAGE BANNER */}
-        <section className="rounded-2xl border border-teal-400/30 bg-gradient-to-r from-[#0F1E3A] via-[#0F2C3F] to-[#0B3C3B] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-slate-900/20 animate-stm-fade-up-d1">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md shadow-teal-900/40 animate-stm-float">
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+          className="rounded-2xl stm-banner-card text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg"
+        >
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl stm-btn-primary text-white flex items-center justify-center shrink-0 animate-stm-float">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div className="space-y-1">
-              <div className="text-xs font-bold text-teal-300">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-bold text-white/80 truncate">
                 {lang === "bn"
                   ? `স্বাগতম ${currentUser.name} (${currentUser.employeeCode}) — আজকের অনুপ্রেরণা`
                   : `Welcome ${currentUser.name} (${currentUser.employeeCode}) · Daily Inspiration`}
               </div>
-              <p className="text-sm sm:text-base font-semibold text-white leading-snug">
-                “{currentMotivation}”
-              </p>
-              <div className="text-[11px] text-slate-300 font-mono-tabular">
+              <AnimatePresence mode="wait">
+                <motion.p
+                  key={quoteOffset}
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.2 }}
+                  className="text-sm sm:text-base font-semibold text-white leading-snug"
+                >
+                  “{currentMotivation}”
+                </motion.p>
+              </AnimatePresence>
+              <div className="text-[11px] text-white/75 font-mono-tabular">
                 {currentUser.shiftName} ({currentUser.shiftStart}–{currentUser.shiftEnd}) · {lang === "bn" ? "যোগদান:" : "Joined:"} {currentUser.joiningDate}
               </div>
             </div>
           </div>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.94 }}
             onClick={() => setQuoteOffset((v) => v + 1)}
-            className="min-h-[38px] px-3 rounded-xl border border-white/15 hover:bg-white/10 text-xs font-semibold inline-flex items-center gap-1 shrink-0 self-start sm:self-center"
+            className="min-h-[38px] px-3.5 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold inline-flex items-center gap-1 shrink-0 self-start sm:self-center whitespace-nowrap"
           >
             <span>{lang === "bn" ? "পরবর্তী বার্তা" : "Next Quote"}</span>
             <ChevronRight className="w-4 h-4" />
-          </button>
-        </section>
+          </motion.button>
+        </motion.section>
 
         {/* LIVE OWNER NOTICE BANNER (IF ANY) */}
         {(() => {
@@ -2586,17 +2702,22 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         })()}
 
         {/* #3: DIGITAL WALLET BALANCE CARD */}
-        <section className="rounded-2xl stm-card p-5 sm:p-6 flex flex-col justify-between space-y-5 animate-stm-fade-up-d2 transition-colors">
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+          className="rounded-2xl stm-card p-4 sm:p-6 flex flex-col justify-between space-y-5 transition-colors"
+        >
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5">
-                <Wallet className="w-4 h-4" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold stm-accent-text flex items-center gap-1.5">
+                <Wallet className="w-4 h-4 shrink-0" />
                 <span>{lang === "bn" ? "বর্তমান নিট ওয়ালেট ব্যালেন্স" : "Current Net Wallet Balance"}</span>
               </div>
-              <div className="text-4xl sm:text-5xl font-extrabold font-mono-tabular tracking-tight text-emerald-700 dark:text-[#34D399] mt-2">
+              <div className="text-3xl sm:text-5xl font-extrabold font-mono-tabular tracking-tight text-emerald-700 dark:text-[#34D399] mt-2">
                 {formatCurrencyBDT(stats?.netWalletBalanceBdt ?? 0, nf, 0)}
               </div>
-              <div className="text-xs text-slate-500 mt-1.5 font-mono-tabular flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div className="text-xs text-slate-600 dark:text-slate-300 mt-2 font-mono-tabular flex flex-wrap items-center gap-x-2.5 gap-y-2">
                 <span>
                   {currentUser.salaryType} · {lang === "bn" ? "মূল বেতন:" : "Base:"}{" "}
                   {currentUser.salaryType === "DAILY"
@@ -2605,8 +2726,21 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                       ? `${formatCurrencyBDT(currentUser.hourlyRateBdt, nf, 0)}/hr`
                       : `${formatCurrencyBDT(currentUser.monthlySalaryBdt, nf, 0)}/mo`}
                 </span>
-                <span aria-hidden="true">·</span>
-                <ColorPalettePicker compact lang={lang} onToast={onToast} />
+                <ColorPalettePicker
+                  compact
+                  lang={lang}
+                  onToast={(msg) => {
+                    triggerBurst();
+                    onToast(msg);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setThemeStudioOpen(true)}
+                  className="px-2 py-0.5 rounded-lg border border-[var(--stm-hero-border)] bg-[var(--stm-accent-soft)] stm-accent-text font-sans text-[11px] font-bold hover:opacity-90"
+                >
+                  {lang === "bn" ? "সব থিম" : "All Themes"}
+                </button>
               </div>
             </div>
 
@@ -2656,10 +2790,10 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               <div className="text-sm font-bold mt-0.5">{formatNumber(stats?.presentDaysThisMonth ?? 0, nf)}d</div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* #4: CHECK-IN / CHECK-OUT, SHOP CLOSE, LIVE FACE VERIFICATION & SMART GPS GEOFENCE */}
-        <section className="rounded-2xl stm-card p-5 sm:p-6 space-y-5 animate-stm-fade-up-d3">
+        <section className="rounded-2xl stm-card p-4 sm:p-6 space-y-5">
           {/* Primary Check-In / Check-Out & Close Shop Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {shop.lockEmployeeManualCheckIn || !currentUser.canManualCheckIn ? (
@@ -2802,9 +2936,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           </div>
 
           {/* Smart GPS Geofence Details & Controls */}
-          <div className="pt-4 border-t border-[#D5DFEC] dark:border-[#24334F] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="pt-4 border-t border-[#D5DFEC] dark:border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#34D399]">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-bold stm-accent-text">
                 <MapPin className="w-4 h-4" />
                 <span>{lang === "bn" ? "স্মার্ট GPS জিওফেন্স উপস্থিতি" : "Smart GPS Geofence Attendance"}</span>
                 {gpsStatus && gpsStatus.distanceMeters !== null && (() => {
@@ -3119,35 +3253,53 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         ) : null}
 
         {/* SUB-NAVIGATION TABS (Desktop & Tablet) */}
-        <div className="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#111A2E] border border-[#DDE4F0] dark:border-[#22304D] w-fit max-w-full overflow-x-auto">
+        <div className="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-white/5 border border-[#DDE4F0] dark:border-white/10 w-fit max-w-full overflow-x-auto">
           {(
             [
               ["ATTENDANCE", lang === "bn" ? "উপস্থিতি ইতিহাস (দেখুন)" : "My Attendance (Read-Only)", Clock],
               ["WALLET", lang === "bn" ? "ওয়ালেট ও লেনদেন খতিয়ান" : "Wallet & Fines History", Wallet],
               ["REQUESTS", lang === "bn" ? "আবেদন, ছুটি ও SOS" : "Raise Request & SOS", Send],
             ] as const
-          ).map(([k, lbl, Icon]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setEmpTab(k)}
-              className={`min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
-                empTab === k
-                  ? "stm-btn-primary text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300/90 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{lbl}</span>
-            </button>
-          ))}
+          ).map(([k, lbl, Icon]) => {
+            const active = empTab === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setEmpTab(k)}
+                className={`relative min-h-[42px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? "text-white"
+                    : "text-slate-600 dark:text-slate-300/90 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="empDesktopTabPill"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg stm-btn-primary"
+                  />
+                )}
+                <Icon className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">{lbl}</span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* TAB 1: READ-ONLY ATTENDANCE */}
-        {empTab === "ATTENDANCE" && (
-          <div key="ATTENDANCE" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">
+        <AnimatePresence mode="wait">
+          {/* TAB 1: READ-ONLY ATTENDANCE */}
+          {empTab === "ATTENDANCE" && (
+            <motion.div
+              key="ATTENDANCE"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-2xl stm-card p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold">
                 {lang === "bn" ? "আজকের দিনের কাজ ও উপস্থিতি ইতিহাস" : "Today's Work & Attendance History"}
               </h2>
               <span className="text-xs font-mono-tabular text-slate-500">
@@ -3246,12 +3398,19 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 })}
               </div>
             )}
-          </div>
+          </motion.div>
         )}
 
         {/* TAB 2: READ-ONLY WALLET & FINES */}
         {empTab === "WALLET" && (
-          <div key="WALLET" className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-4 animate-stm-fade-up">
+          <motion.div
+            key="WALLET"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="rounded-2xl stm-card p-4 sm:p-5 space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <h2 className="text-sm font-bold">
                 {lang === "bn" ? "বেতন প্রাপ্তি, অগ্রিম, বোনাস ও জরিমানার হিসাব" : "Salary Payouts, Advances, Bonuses & Fines Ledger"}
@@ -3307,15 +3466,22 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 ))}
               </div>
             )}
-          </div>
+          </motion.div>
         )}
 
         {/* TAB 3: RAISE REQUEST & SOS */}
         {empTab === "REQUESTS" && (
-          <div key="REQUESTS" className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-stm-fade-up">
+          <motion.div
+            key="REQUESTS"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+          >
             <form
               onSubmit={handleRaiseRequest}
-              className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-white dark:bg-[#131C31] p-5 space-y-3.5"
+              className="rounded-2xl stm-card p-4 sm:p-5 space-y-3.5"
             >
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-600 dark:text-[#34D399]" />
@@ -3631,8 +3797,9 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 );
               })()}
             </div>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </main>
 
       <NotificationCenterModal
@@ -3694,6 +3861,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               clientTimestampMs: ts,
             }).catch(() => undefined);
           }
+          triggerBurst();
           onToast(
             res.justEnrolled
               ? lang === "bn"
@@ -3721,10 +3889,29 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
         onToast={onToast}
       />
 
-      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar */}
+      <ThemeStudioModal
+        open={themeStudioOpen}
+        onClose={() => setThemeStudioOpen(false)}
+        lang={lang}
+        isDarkTheme={prefs.theme === "dark"}
+        onToggleTheme={onToggleTheme}
+        onToggleLanguage={onToggleLanguage}
+        onRefresh={() => void onRefresh()}
+        onToast={(msg) => {
+          triggerBurst();
+          onToast(msg);
+        }}
+        extraControls={
+          <VoiceAlertToggleButton lang={lang} onToast={onToast} />
+        }
+      />
+
+      <CelebrationBurst triggerKey={burstKey} />
+
+      {/* Mobile Fixed Thumb-Zone Bottom Navigation Bar (High-Opacity Anti-Overlap Glass) */}
       <nav
         aria-label={lang === "bn" ? "মোবাইল মেনু" : "Mobile navigation"}
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 stm-glass-header border-t shadow-[0_-4px_20px_rgba(15,23,42,0.08)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.4)] grid grid-cols-4 items-center px-2 no-print"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom,0px)] stm-glass-nav border-t shadow-[0_-8px_28px_rgba(15,23,42,0.12)] dark:shadow-[0_-8px_32px_rgba(0,0,0,0.65)] grid grid-cols-4 items-center px-2 py-1 no-print"
       >
         {(
           [
@@ -3742,27 +3929,35 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                 setEmpTab(key);
                 window.scrollTo({ top: document.body.scrollHeight * 0.45, behavior: "smooth" });
               }}
-              className={`min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
+              className={`relative min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 ${
                 active
-                  ? "text-[var(--stm-accent)] bg-[var(--stm-accent-soft)] font-bold"
-                  : "text-slate-500 dark:text-slate-400"
+                  ? "stm-accent-text font-bold"
+                  : "text-slate-600 dark:text-slate-400"
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[11px] leading-tight truncate">{label}</span>
+              {active && (
+                <motion.span
+                  layoutId="empMobileNavPill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-[var(--stm-accent-soft)] border border-[var(--stm-hero-border)]"
+                />
+              )}
+              <Icon className="w-5 h-5 relative z-10" />
+              <span className="text-[11px] leading-tight truncate relative z-10">{label}</span>
             </button>
           );
         })}
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.94 }}
           onClick={() => setSalarySlipOpen(true)}
-          className="min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 transition-all active:scale-95 font-semibold"
+          className="min-h-[48px] mx-0.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 font-semibold"
         >
           <FileText className="w-5 h-5" />
           <span className="text-[11px] leading-tight truncate">
             {lang === "bn" ? "স্লিপ" : "Slip"}
           </span>
-        </button>
+        </motion.button>
       </nav>
     </div>
   );

@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { MotionConfig } from "motion/react";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App.tsx";
 import { ApkAuthBridge } from "./components/ApkAuthBridge.tsx";
@@ -43,7 +44,9 @@ const isApkAuthBridge =
   typeof window !== "undefined" && new URLSearchParams(window.location.search).get("apk_auth") === "1";
 
 createRoot(document.getElementById("root")!).render(
-  <ErrorBoundary>
-    {isApkAuthBridge ? <ApkAuthBridge /> : <App />}
-  </ErrorBoundary>
+  <MotionConfig reducedMotion="user">
+    <ErrorBoundary>
+      {isApkAuthBridge ? <ApkAuthBridge /> : <App />}
+    </ErrorBoundary>
+  </MotionConfig>
 );
