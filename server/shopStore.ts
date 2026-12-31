@@ -147,6 +147,9 @@ export interface StoredAttendanceLog {
   checkOutSource?: AttendanceSource;
   status: AttendanceStatus;
   breakMinutes: number;
+  activeBreakType?: "LUNCH" | "PRAYER" | null;
+  activeBreakStartMs?: number | null;
+  breakTakenCount?: number;
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overtimeMinutes: number;
@@ -666,6 +669,52 @@ export function evaluateAttendanceMetrics(
   };
 }
 
+export function applyLogCloseMetrics(
+  log: StoredAttendanceLog,
+  emp: StoredUser | undefined,
+  shop: StoredShop,
+  outMs: number
+): { lateMinutes: number; earlyLeaveMinutes: number; overtimeMinutes: number; breakMinutes: number } {
+  if (log.activeBreakStartMs && log.activeBreakStartMs > 0) {
+    const pendingMins = Math.min(
+      15,
+      Math.max(0, Math.round(Math.max(0, outMs - log.activeBreakStartMs) / 60000))
+    );
+    log.breakMinutes = (log.breakMinutes || 0) + pendingMins;
+    log.activeBreakType = null;
+    log.activeBreakStartMs = null;
+  }
+
+  if (!emp) {
+    return {
+      lateMinutes: log.lateMinutes || 0,
+      earlyLeaveMinutes: log.earlyLeaveMinutes || 0,
+      overtimeMinutes: log.overtimeMinutes || 0,
+      breakMinutes: log.breakMinutes || 0,
+    };
+  }
+
+  const m = evaluateAttendanceMetrics(emp, shop, log.checkInMs, outMs);
+  const hasTrackedBreaks = (log.breakTakenCount ?? 0) > 0 || (log.breakMinutes ?? 0) > 0;
+  const finalBreak = hasTrackedBreaks ? log.breakMinutes || 0 : m.breakMinutes;
+  const rawMins = Math.max(1, Math.round((outMs - log.checkInMs) / 60000));
+  const finalWorked = Math.max(0, rawMins - finalBreak);
+  const scheduledNetMins = Math.max(60, (emp.workingHours || shop.dailyTargetHours || 8) * 60);
+  const finalOvertime = finalWorked > scheduledNetMins ? finalWorked - scheduledNetMins : 0;
+
+  log.breakMinutes = finalBreak;
+  log.lateMinutes = m.lateMinutes;
+  log.earlyLeaveMinutes = m.earlyLeaveMinutes;
+  log.overtimeMinutes = finalOvertime;
+
+  return {
+    lateMinutes: m.lateMinutes,
+    earlyLeaveMinutes: m.earlyLeaveMinutes,
+    overtimeMinutes: finalOvertime,
+    breakMinutes: finalBreak,
+  };
+}
+
 export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -719,16 +768,22 @@ export function runServerAutoShiftProtection(
     if (log.shopId !== shop.id || log.status !== "ACTIVE") continue;
     const u = db.users.find((usr) => usr.shopId === shop.id && usr.id === log.employeeId);
 
+    // Auto-complete a 15-minute Lunch/Prayer break if 15 minutes have elapsed
+    if (log.activeBreakStartMs && nowMs - log.activeBreakStartMs >= 15 * 60 * 1000) {
+      log.breakMinutes = (log.breakMinutes || 0) + 15;
+      log.activeBreakType = null;
+      log.activeBreakStartMs = null;
+      log.notes = `${log.notes ? `${log.notes} · ` : ""}১৫ মি. বিরতি স্বয়ংক্রিয়ভাবে শেষ`;
+      log.updatedAt = nowMs;
+      changed = true;
+    }
+
     if (!shop.isOpen) {
       const closeBoundary =
         shop.lastClosedAt && shop.lastClosedAt >= log.checkInMs ? shop.lastClosedAt : nowMs;
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, closeBoundary));
+      applyLogCloseMetrics(log, u, shop, outMs);
       if (u) {
-        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
-        log.breakMinutes = m.breakMinutes;
-        log.lateMinutes = m.lateMinutes;
-        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-        log.overtimeMinutes = m.overtimeMinutes;
         u.isCheckedIn = false;
         u.updatedAt = nowMs;
       }
@@ -749,12 +804,8 @@ export function runServerAutoShiftProtection(
     );
     if (nowMs > shiftEndGraceMs) {
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, shiftEndGraceMs));
+      applyLogCloseMetrics(log, u, shop, outMs);
       if (u) {
-        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
-        log.breakMinutes = m.breakMinutes;
-        log.lateMinutes = m.lateMinutes;
-        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-        log.overtimeMinutes = m.overtimeMinutes;
         u.isCheckedIn = false;
         u.updatedAt = nowMs;
       }
@@ -774,12 +825,8 @@ export function runServerAutoShiftProtection(
     const faceGraceMs = 5 * 60 * 1000;
     if (nowMs - faceBaselineMs >= faceLimitMs + faceGraceMs) {
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, faceBaselineMs + faceLimitMs));
+      applyLogCloseMetrics(log, u, shop, outMs);
       if (u) {
-        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
-        log.breakMinutes = m.breakMinutes;
-        log.lateMinutes = m.lateMinutes;
-        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-        log.overtimeMinutes = m.overtimeMinutes;
         u.isCheckedIn = false;
         u.updatedAt = nowMs;
       }
@@ -816,12 +863,8 @@ export function runServerAutoShiftProtection(
     const staleThresholdMs = 3 * 60 * 60 * 1000;
     if (isEmployeeInitiated && nowMs - lastVerified > staleThresholdMs) {
       const outMs = Math.max(log.checkInMs + 1000, Math.min(nowMs, lastVerified));
+      applyLogCloseMetrics(log, u, shop, outMs);
       if (u) {
-        const m = evaluateAttendanceMetrics(u, shop, log.checkInMs, outMs);
-        log.breakMinutes = m.breakMinutes;
-        log.lateMinutes = m.lateMinutes;
-        log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-        log.overtimeMinutes = m.overtimeMinutes;
         u.isCheckedIn = false;
         u.updatedAt = nowMs;
       }
@@ -954,7 +997,11 @@ export function computeEmployeeStats(
 
       const endMs = log.checkOutMs ?? (log.status === "ACTIVE" ? nowMs : log.checkInMs);
       const rawMins = Math.max(0, endMs - log.checkInMs) / 60000;
-      const breakApplied = log.checkOutMs ? (log.breakMinutes || 0) : 0;
+      const activeBreakExtraMins =
+        !log.checkOutMs && log.status === "ACTIVE" && log.activeBreakStartMs
+          ? Math.min(15, Math.max(0, (nowMs - log.activeBreakStartMs) / 60000))
+          : 0;
+      const breakApplied = (log.breakMinutes || 0) + activeBreakExtraMins;
       const netMins = Math.max(0, rawMins - breakApplied);
       const targetMins = Math.max(60, (u.workingHours || 8) * 60);
       const otMins = log.checkOutMs

@@ -17,6 +17,7 @@ import {
   type StoredUser,
   type WalletTxType,
   appendServerIntegrityFlag,
+  applyLogCloseMetrics,
   clampStr,
   computeEmployeeStats,
   createSessionToken,
@@ -757,12 +758,8 @@ async function startServer() {
           if (log.shopId !== shopId || log.status !== "ACTIVE") continue;
           const emp = db.users.find((u) => u.id === log.employeeId && u.shopId === shopId);
           const outMs = Math.max(now, log.checkInMs + 1000);
+          applyLogCloseMetrics(log, emp, shop, outMs);
           if (emp) {
-            const m = evaluateAttendanceMetrics(emp, shop, log.checkInMs, outMs);
-            log.breakMinutes = m.breakMinutes;
-            log.lateMinutes = m.lateMinutes;
-            log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-            log.overtimeMinutes = m.overtimeMinutes;
             emp.isCheckedIn = false;
             emp.updatedAt = now;
           }
@@ -1003,11 +1000,7 @@ async function startServer() {
       if (log.shopId === shopId && log.employeeId === targetId && log.status === "ACTIVE") {
         const outMs = Math.max(now, log.checkInMs + 1000);
         if (shop) {
-          const m = evaluateAttendanceMetrics(target, shop, log.checkInMs, outMs);
-          log.breakMinutes = m.breakMinutes;
-          log.lateMinutes = m.lateMinutes;
-          log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-          log.overtimeMinutes = m.overtimeMinutes;
+          applyLogCloseMetrics(log, target, shop, outMs);
         }
         log.checkOutMs = outMs;
         log.checkOutSource = "ADMIN_OVERRIDE";
@@ -1157,14 +1150,10 @@ async function startServer() {
 
     if (activeLog) {
       const outMs = Math.max(now, activeLog.checkInMs + 1000);
-      const metrics = evaluateAttendanceMetrics(emp, shop, activeLog.checkInMs, outMs);
+      applyLogCloseMetrics(activeLog, emp, shop, outMs);
       activeLog.checkOutMs = outMs;
       activeLog.checkOutSource = "ADMIN_OVERRIDE";
       activeLog.status = "APPROVED";
-      activeLog.breakMinutes = metrics.breakMinutes;
-      activeLog.lateMinutes = metrics.lateMinutes;
-      activeLog.earlyLeaveMinutes = metrics.earlyLeaveMinutes;
-      activeLog.overtimeMinutes = metrics.overtimeMinutes;
       activeLog.adminNote = `Checked out by ${admin.name}`;
       activeLog.updatedAt = now;
       emp.isCheckedIn = false;
@@ -1315,11 +1304,7 @@ async function startServer() {
       : now;
     const emp = db.users.find((u) => u.id === log.employeeId && u.shopId === shopId);
     if (emp) {
-      const m = evaluateAttendanceMetrics(emp, shop, log.checkInMs, targetOut);
-      log.breakMinutes = m.breakMinutes;
-      log.lateMinutes = m.lateMinutes;
-      log.earlyLeaveMinutes = m.earlyLeaveMinutes;
-      log.overtimeMinutes = m.overtimeMinutes;
+      applyLogCloseMetrics(log, emp, shop, targetOut);
       emp.isCheckedIn = false;
       emp.updatedAt = now;
     }
@@ -1712,14 +1697,10 @@ async function startServer() {
 
     if (activeLog) {
       const outMs = Math.max(now, activeLog.checkInMs + 1000);
-      const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
+      const m = applyLogCloseMetrics(activeLog, user, shop, outMs);
       activeLog.checkOutMs = outMs;
       activeLog.checkOutSource = "MANUAL";
       activeLog.status = "COMPLETED";
-      activeLog.breakMinutes = m.breakMinutes;
-      activeLog.lateMinutes = m.lateMinutes;
-      activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
-      activeLog.overtimeMinutes = m.overtimeMinutes;
       activeLog.updatedAt = now;
       user.isCheckedIn = false;
       user.updatedAt = now;
@@ -2012,6 +1993,10 @@ async function startServer() {
       res.status(400).json({ error: "Still inside shop perimeter.", distanceMeters });
       return;
     }
+    if (!isAntiCheatExit && activeLog.activeBreakStartMs && now - activeLog.activeBreakStartMs < 15 * 60 * 1000) {
+      res.json({ ok: true, isCheckedIn: true, distanceMeters, pausedForBreak: true });
+      return;
+    }
     const rawEvtMs =
       typeof body.eventTimestampMs === "number" && Number.isFinite(body.eventTimestampMs)
         ? Math.min(now, Math.max(activeLog.checkInMs + 1000, Math.round(body.eventTimestampMs)))
@@ -2019,14 +2004,10 @@ async function startServer() {
           ? Math.min(now, Math.max(activeLog.checkInMs + 1000, activeLog.lastVerifiedGpsMs))
           : now;
     const outMs = Math.max(rawEvtMs, activeLog.checkInMs + 1000);
-    const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
+    applyLogCloseMetrics(activeLog, user, shop, outMs);
     activeLog.checkOutMs = outMs;
     activeLog.checkOutSource = isAntiCheatExit && reason !== "GPS_DISABLED" ? "ADMIN_OVERRIDE" : "GPS";
     activeLog.status = "COMPLETED";
-    activeLog.breakMinutes = m.breakMinutes;
-    activeLog.lateMinutes = m.lateMinutes;
-    activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
-    activeLog.overtimeMinutes = m.overtimeMinutes;
     if (isAntiCheatExit) {
       activeLog.integrityFlags = Array.from(new Set([...(activeLog.integrityFlags || []), reason]));
       const reasonText =
@@ -2162,16 +2143,15 @@ async function startServer() {
         const radius = Math.max(5, shop.geofenceRadius || 15);
         const exitBuf = Math.min(12, Math.max(5, Math.round(radius * 0.5)));
         const exitMargin = Math.min(18, Math.round(acc * 0.4));
-        if (shop.autoGeofenceEnabled && acc <= 65 && dist - exitMargin > radius + exitBuf) {
+        const onActiveBreak = Boolean(
+          activeLog.activeBreakStartMs && now - activeLog.activeBreakStartMs < 15 * 60 * 1000
+        );
+        if (shop.autoGeofenceEnabled && !onActiveBreak && acc <= 65 && dist - exitMargin > radius + exitBuf) {
           const outMs = Math.max(now, activeLog.checkInMs + 1000);
-          const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
+          applyLogCloseMetrics(activeLog, user, shop, outMs);
           activeLog.checkOutMs = outMs;
           activeLog.checkOutSource = "GPS";
           activeLog.status = "COMPLETED";
-          activeLog.breakMinutes = m.breakMinutes;
-          activeLog.lateMinutes = m.lateMinutes;
-          activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
-          activeLog.overtimeMinutes = m.overtimeMinutes;
           activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}Auto GPS exit via heartbeat (${dist}m)`;
           user.isCheckedIn = false;
           user.updatedAt = now;
@@ -2395,33 +2375,31 @@ async function startServer() {
 
     shop.isOpen = false;
     shop.lastClosedAt = now;
-    shop.lastClosedByName = `${user.name} (Approved by ${approvingAdmin})`;
+    shop.lastClosedByName = latestApproval
+      ? `${user.name} (Approved by ${approvingAdmin})`
+      : `${user.name} (অনুমোদিত কর্মী)`;
     shop.updatedAt = now;
 
-    // Reset single-use close permission after closing so next day still requires Owner permission
-    if (user.role === "EMPLOYEE") {
-      user.canCloseShop = false;
+    // Auto close all active shifts including current employee
+    for (const log of db.attendanceLogs) {
+      if (log.shopId !== shopId || log.status !== "ACTIVE") continue;
+      const emp = db.users.find((u) => u.id === log.employeeId && u.shopId === shopId);
+      const outMs = Math.max(now, log.checkInMs + 1000);
+      applyLogCloseMetrics(log, emp, shop, outMs);
+      if (emp) {
+        emp.isCheckedIn = false;
+        emp.updatedAt = now;
+      }
+      log.checkOutMs = outMs;
+      log.checkOutSource = log.employeeId === user.id ? "MANUAL" : "ADMIN_OVERRIDE";
+      log.status = "COMPLETED";
+      log.notes = `${log.notes ? `${log.notes} · ` : ""}${
+        log.employeeId === user.id ? "Closed shop for the day" : `Auto Check-Out (দোকান বন্ধ: ${user.name})`
+      }`;
+      log.updatedAt = now;
     }
 
-    const activeLog = db.attendanceLogs.find(
-      (l) => l.shopId === shopId && l.employeeId === user.id && l.status === "ACTIVE"
-    );
-    if (activeLog) {
-      const outMs = Math.max(now, activeLog.checkInMs + 1000);
-      const m = evaluateAttendanceMetrics(user, shop, activeLog.checkInMs, outMs);
-      activeLog.checkOutMs = outMs;
-      activeLog.status = "COMPLETED";
-      activeLog.breakMinutes = m.breakMinutes;
-      activeLog.lateMinutes = m.lateMinutes;
-      activeLog.earlyLeaveMinutes = m.earlyLeaveMinutes;
-      activeLog.overtimeMinutes = m.overtimeMinutes;
-      activeLog.notes = "Closed shop for the day";
-      activeLog.updatedAt = now;
-      user.isCheckedIn = false;
-      user.updatedAt = now;
-    }
-
-    const closeNote = clampStr(req.body?.note, 240) || `${user.name} closed the shop with Owner permission.`;
+    const closeNote = clampStr(req.body?.note, 240) || `${user.name} দোকান বন্ধ করেছেন (Admin পাওয়ার)।`;
     recordShopEvent(db, shopId, {
       action: "CLOSED",
       timestamp: now,
@@ -2438,7 +2416,7 @@ async function startServer() {
         actorId: user.id,
         actorName: user.name,
         actorRole: user.role,
-        detail: `${user.name} closed shop (approved by ${approvingAdmin})`,
+        detail: `${user.name} closed shop (authorized staff)`,
       },
       shopId
     );
@@ -2451,13 +2429,167 @@ async function startServer() {
       senderName: user.name,
       senderRole: user.role,
       category: "URGENT",
-      title: `Shop Closed by ${user.name}`,
+      title: `দোকান বন্ধ করেছেন: ${user.name}`,
       body: closeNote,
       createdAt: now,
     });
 
     saveDb(db);
     res.json({ shop });
+  });
+
+  app.post("/api/v2/employee/open-shop", requireAuth, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const db = loadDb();
+    const shop = db.shops.find((s) => s.id === shopId);
+    const user = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    if (!shop || !user) {
+      res.status(404).json({ error: "Shop or user not found." });
+      return;
+    }
+
+    if (user.role !== "ADMIN" && !user.canCloseShop) {
+      res.status(403).json({
+        error: "দোকান খোলার অনুমতি নেই। মালিক (Admin)-এর কাছ থেকে Open/Close পাওয়ার নিন।",
+      });
+      return;
+    }
+
+    const now = Date.now();
+    shop.isOpen = true;
+    shop.lastOpenedAt = now;
+    shop.lastOpenedByName = user.role === "ADMIN" ? user.name : `${user.name} (অনুমোদিত কর্মী)`;
+    shop.updatedAt = now;
+
+    const openNote = clampStr(req.body?.note, 240) || `${user.name} দোকান খুলেছেন (Admin পাওয়ার)।`;
+    recordShopEvent(db, shopId, {
+      action: "OPENED",
+      timestamp: now,
+      actorId: user.id,
+      actorName: user.name,
+      actorRole: user.role,
+      note: openNote,
+    });
+    recordAudit(
+      db,
+      {
+        action: "SHOP_OPENED_BY_STAFF",
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        detail: `${user.name} opened the shop`,
+      },
+      shopId
+    );
+    db.notices.push({
+      id: makeId("ntc"),
+      shopId,
+      targetEmployeeId: "ADMINS",
+      senderId: user.id,
+      senderName: user.name,
+      senderRole: user.role,
+      category: "SHIFT",
+      title: `দোকান খোলা হয়েছে: ${user.name}`,
+      body: openNote,
+      createdAt: now,
+    });
+
+    saveDb(db);
+    res.json({ shop });
+  });
+
+  app.post("/api/v2/employee/break", requireAuth, (req: AuthedRequest, res) => {
+    const { uid, shopId } = req.authPayload!;
+    const db = loadDb();
+    const shop = db.shops.find((s) => s.id === shopId);
+    const user = db.users.find((u) => u.id === uid && u.shopId === shopId);
+    if (!shop || !user) {
+      res.status(404).json({ error: "Shop or user not found." });
+      return;
+    }
+
+    const activeLog = db.attendanceLogs.find(
+      (l) => l.shopId === shopId && l.employeeId === user.id && l.status === "ACTIVE"
+    );
+    if (!activeLog) {
+      res.status(409).json({ error: "বিরতি নিতে হলে আগে Check-In চালু থাকতে হবে।" });
+      return;
+    }
+
+    const now = Date.now();
+    const action = req.body?.action === "END" ? "END" : "START";
+    const breakType: "LUNCH" | "PRAYER" =
+      req.body?.breakType === "PRAYER" ? "PRAYER" : "LUNCH";
+
+    if (action === "START") {
+      if (activeLog.activeBreakStartMs) {
+        if (now - activeLog.activeBreakStartMs >= 15 * 60 * 1000) {
+          activeLog.breakMinutes = (activeLog.breakMinutes || 0) + 15;
+          activeLog.activeBreakStartMs = null;
+          activeLog.activeBreakType = null;
+        } else {
+          res.json({ log: activeLog, alreadyOnBreak: true });
+          return;
+        }
+      }
+      activeLog.activeBreakType = breakType;
+      activeLog.activeBreakStartMs = now;
+      activeLog.breakTakenCount = (activeLog.breakTakenCount || 0) + 1;
+      activeLog.updatedAt = now;
+      const label = breakType === "PRAYER" ? "নামাজের বিরতি (১৫ মি.)" : "লাঞ্চ ব্রেক (১৫ মি.)";
+      activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${label} শুরু`;
+      db.notices.push({
+        id: makeId("ntc"),
+        shopId,
+        targetEmployeeId: "ADMINS",
+        senderId: user.id,
+        senderName: user.name,
+        senderRole: user.role,
+        category: "SHIFT",
+        title: `${label}: ${user.name}`,
+        body: `${user.name} ১৫ মিনিটের ${label} শুরু করেছেন।`,
+        createdAt: now,
+      });
+      recordAudit(
+        db,
+        {
+          action: "EMPLOYEE_BREAK_STARTED",
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          detail: `${user.name} started 15-min ${breakType} break`,
+        },
+        shopId
+      );
+      saveDb(db);
+      res.json({ log: activeLog });
+      return;
+    }
+
+    // END break
+    if (activeLog.activeBreakStartMs) {
+      const elapsedMs = Math.max(0, now - activeLog.activeBreakStartMs);
+      const mins = elapsedMs >= 15 * 60 * 1000 ? 15 : Math.min(15, Math.max(0, Math.round(elapsedMs / 60000)));
+      const prevType = activeLog.activeBreakType === "PRAYER" ? "নামাজের বিরতি" : "লাঞ্চ ব্রেক";
+      activeLog.breakMinutes = (activeLog.breakMinutes || 0) + mins;
+      activeLog.activeBreakStartMs = null;
+      activeLog.activeBreakType = null;
+      activeLog.notes = `${activeLog.notes ? `${activeLog.notes} · ` : ""}${prevType} শেষ (${mins} মি.)`;
+      activeLog.updatedAt = now;
+      recordAudit(
+        db,
+        {
+          action: "EMPLOYEE_BREAK_ENDED",
+          actorId: user.id,
+          actorName: user.name,
+          actorRole: user.role,
+          detail: `${user.name} resumed work after ${mins}m ${prevType}`,
+        },
+        shopId
+      );
+      saveDb(db);
+    }
+    res.json({ log: activeLog });
   });
 
   app.post("/api/v2/employee/sos", requireAuth, (req: AuthedRequest, res) => {

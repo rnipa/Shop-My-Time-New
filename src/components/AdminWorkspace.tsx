@@ -1257,6 +1257,29 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     }
   };
 
+  const handleToggleEmpShopPower = async (emp: TeamMember) => {
+    setBusy(true);
+    try {
+      const nextVal = !emp.canCloseShop;
+      await updateEmployeeAdminApi(token, emp.id, { canCloseShop: nextVal });
+      onToast(
+        nextVal
+          ? lang === "bn"
+            ? `${emp.name}-কে দোকান খোলা ও বন্ধের পাওয়ার দেওয়া হয়েছে।`
+            : `Granted Shop Open/Close power to ${emp.name}.`
+          : lang === "bn"
+            ? `${emp.name}-এর দোকান খোলা ও বন্ধের পাওয়ার সরানো হয়েছে।`
+            : `Revoked Shop Open/Close power from ${emp.name}.`
+      );
+      await onRefresh();
+      void syncAdminToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openAttendanceCorrection = (l: TeamAttendanceLog) => {
     setEditAttLog(l);
     setEditAttInDate(toDhakaDateInputValue(l.checkInMs));
@@ -2178,6 +2201,22 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 <span className={`text-xs font-semibold ${emp.isCheckedIn ? "text-emerald-600 dark:text-[#34D399]" : "text-slate-500"}`}>
                                   {emp.isCheckedIn ? (lang === "bn" ? "দোকানে উপস্থিত" : "In Shop") : lang === "bn" ? "চেক-আউট" : "Checked Out"}
                                 </span>
+                                {activeLog?.activeBreakStartMs && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                    {activeLog.activeBreakType === "PRAYER"
+                                      ? lang === "bn"
+                                        ? "নামাজের বিরতিতে (১৫ মি.)"
+                                        : "Prayer Break"
+                                      : lang === "bn"
+                                        ? "লাঞ্চ ব্রেকে (১৫ মি.)"
+                                        : "Lunch Break"}
+                                  </span>
+                                )}
+                                {emp.canCloseShop && (
+                                  <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                                    {lang === "bn" ? "দোকান খোলা/বন্ধ" : "Open/Close Power"}
+                                  </span>
+                                )}
                                 <span className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular font-bold ${
                                   todayEmp.minutes > 0 || todayEmp.hasLive
                                     ? "bg-emerald-600/15 text-emerald-700 dark:text-[#34D399]"
@@ -2446,6 +2485,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         ? "warning"
                         : "offline";
                     const menuOpen = openActionMenuId === emp.id;
+                    const activeStaffLog = emp.isCheckedIn
+                      ? attendanceLogs.find((l) => l.employeeId === emp.id && l.status === "ACTIVE")
+                      : undefined;
                     return (
                       <div key={emp.id} className="py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                         <div className="flex items-start gap-3.5 min-w-0">
@@ -2485,6 +2527,22 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 {lang === "bn" ? "আজ:" : "Today:"} {formatDurationCompact(todayEmp.minutes, lang, nf)}
                                 {todayEmp.hasLive ? (lang === "bn" ? " (চলছে)" : " (LIVE)") : ""}
                               </span>
+                              {activeStaffLog?.activeBreakStartMs && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                  {activeStaffLog.activeBreakType === "PRAYER"
+                                    ? lang === "bn"
+                                      ? "নামাজের বিরতি"
+                                      : "Prayer Break"
+                                    : lang === "bn"
+                                      ? "লাঞ্চ ব্রেক"
+                                      : "Lunch Break"}
+                                </span>
+                              )}
+                              {emp.canCloseShop && (
+                                <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                                  {lang === "bn" ? "দোকান খোলা/বন্ধ পাওয়ার" : "Open/Close Shop"}
+                                </span>
+                              )}
                             </div>
 
                             <div className="text-xs text-slate-500 font-mono-tabular flex flex-wrap gap-x-3 gap-y-1">
@@ -2638,6 +2696,30 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                                 >
                                   <UserCog className="w-4 h-4" />
                                   <span>{lang === "bn" ? "প্রোফাইল এডিট" : "Edit Employee"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    void handleToggleEmpShopPower(emp);
+                                  }}
+                                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-left ${
+                                    emp.canCloseShop
+                                      ? "hover:bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                      : "hover:bg-sky-500/10 text-sky-600 dark:text-sky-300"
+                                  }`}
+                                >
+                                  <Store className="w-4 h-4" />
+                                  <span>
+                                    {emp.canCloseShop
+                                      ? lang === "bn"
+                                        ? "দোকান খোলা/বন্ধ পাওয়ার সরান"
+                                        : "Revoke Shop Open/Close"
+                                      : lang === "bn"
+                                        ? "দোকান খোলা/বন্ধ পাওয়ার দিন"
+                                        : "Grant Shop Open/Close"}
+                                  </span>
                                 </button>
 
                                 <div className="my-1 border-t border-[#DDE4F0] dark:border-[#22304D]" />
@@ -4172,7 +4254,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               </label>
 
               <label className="flex items-center justify-between p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 cursor-pointer">
-                <span className="text-xs font-semibold text-amber-500">{lang === "bn" ? "দোকান বন্ধের অনুমতি দিন" : "Can Close Shop"}</span>
+                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  {lang === "bn" ? "দোকান খোলা ও বন্ধের পাওয়ার দিন" : "Open & Close Shop Power"}
+                </span>
                 <input type="checkbox" checked={fCanCloseShop} onChange={(e) => setFCanCloseShop(e.target.checked)} className="w-4 h-4 accent-amber-500" />
               </label>
             </div>

@@ -136,6 +136,9 @@ export interface TeamAttendanceLog {
   checkOutSource?: AttendanceSource;
   status: AttendanceStatus;
   breakMinutes: number;
+  activeBreakType?: "LUNCH" | "PRAYER" | null;
+  activeBreakStartMs?: number | null;
+  breakTakenCount?: number;
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overtimeMinutes: number;

@@ -249,6 +249,13 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/v3Shops/$(shopId)/members/$(request.auth.uid)).data;
     }
 
+    function isV3ShopAuthorizedOperator(shopId) {
+      return isV3ShopMember(shopId) &&
+        exists(/databases/$(database)/documents/v3Shops/$(shopId)/employees/$(getV3Member(shopId).employeeId)) &&
+        get(/databases/$(database)/documents/v3Shops/$(shopId)/employees/$(getV3Member(shopId).employeeId)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/v3Shops/$(shopId)/employees/$(getV3Member(shopId).employeeId)).data.canCloseShop == true;
+    }
+
     function isValidV3Shop(data, pathShopId) {
       return data.keys().hasAll([
           'id', 'shopCode', 'ownerAuthUid', 'ownerId', 'name', 'geofenceRadius',
@@ -430,10 +437,10 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'shopId', 'employeeId', 'employeeName', 'checkInMs', 'checkOutMs',
-          'source', 'checkOutSource', 'status', 'breakMinutes', 'lateMinutes',
-          'earlyLeaveMinutes', 'overtimeMinutes', 'geofenceVerified',
-          'distanceMeters', 'outsideReason', 'notes', 'adminNote',
-          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+          'source', 'checkOutSource', 'status', 'breakMinutes', 'activeBreakType',
+          'activeBreakStartMs', 'breakTakenCount', 'lateMinutes', 'earlyLeaveMinutes',
+          'overtimeMinutes', 'geofenceVerified', 'distanceMeters', 'outsideReason',
+          'notes', 'adminNote', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
         ]) &&
         data.id is string && data.id == pathLogId && isValidId(data.id) &&
         data.shopId is string && data.shopId == pathShopId && isValidId(data.shopId) &&
@@ -445,6 +452,9 @@ service cloud.firestore {
         (!('checkOutSource' in data) || data.checkOutSource in ['MANUAL', 'GPS', 'ADMIN_OVERRIDE']) &&
         data.status in ['ACTIVE', 'COMPLETED', 'APPROVED', 'REJECTED'] &&
         data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 600 &&
+        (!('activeBreakType' in data) || data.activeBreakType == null || data.activeBreakType in ['LUNCH', 'PRAYER']) &&
+        (!('activeBreakStartMs' in data) || data.activeBreakStartMs == null || (data.activeBreakStartMs is number && data.activeBreakStartMs >= 0)) &&
+        (!('breakTakenCount' in data) || (data.breakTakenCount is number && data.breakTakenCount >= 0 && data.breakTakenCount <= 50)) &&
         data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 1440 &&
         data.earlyLeaveMinutes is number && data.earlyLeaveMinutes >= 0 && data.earlyLeaveMinutes <= 1440 &&
         data.overtimeMinutes is number && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 1440 &&
@@ -744,12 +754,22 @@ service cloud.firestore {
           (isOwner(existing().ownerAuthUid) && incoming().ownerAuthUid == existing().ownerAuthUid) ||
           (isBootstrapOwner() && incoming().ownerAuthUid == request.auth.uid) ||
           (
-            isV3ShopMember(shopId) &&
+            isV3ShopAuthorizedOperator(shopId) &&
             incoming().ownerAuthUid == existing().ownerAuthUid &&
-            incoming().isOpen == false &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'isOpen', 'lastClosedAt', 'lastClosedByName', 'updatedAtMs', 'updatedAt'
-            ])
+            (
+              (
+                incoming().isOpen == false &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'isOpen', 'lastClosedAt', 'lastClosedByName', 'updatedAtMs', 'updatedAt'
+                ])
+              ) ||
+              (
+                incoming().isOpen == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'isOpen', 'lastOpenedAt', 'lastOpenedByName', 'updatedAtMs', 'updatedAt'
+                ])
+              )
+            )
           )
         );
 
@@ -824,8 +844,9 @@ service cloud.firestore {
               incoming().dailySalaryBdt == existing().dailySalaryBdt &&
               incoming().monthlySalaryBdt == existing().monthlySalaryBdt &&
               incoming().canManualCheckIn == existing().canManualCheckIn &&
+              incoming().canCloseShop == existing().canCloseShop &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'isCheckedIn', 'lastCheckInMs', 'canCloseShop',
+                'isCheckedIn', 'lastCheckInMs',
                 'faceDescriptor', 'faceEnrolledAt',
                 'updatedAtMs', 'updatedAt'
               ]) &&
@@ -960,6 +981,7 @@ service cloud.firestore {
               incoming().source == existing().source &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'checkOutMs', 'checkOutSource', 'status', 'breakMinutes',
+                'activeBreakType', 'activeBreakStartMs', 'breakTakenCount',
                 'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes',
                 'notes', 'updatedAtMs', 'updatedAt'
               ])

@@ -8,6 +8,7 @@ import {
   ShiftTemplate,
   ShopProfile,
   StaffStatus,
+  TeamAttendanceLog,
   TeamMember,
   WalletTxType,
   WorkspaceSnapshot,
@@ -627,6 +628,30 @@ export async function closeShopByEmployeeApi(
     token,
     body: { note },
     localFallback: isLocalEngineToken(token) ? () => localShopEngine.closeShopByEmployee(token, note) : undefined,
+  });
+}
+
+export async function openShopByEmployeeApi(
+  token: string,
+  note?: string
+): Promise<{ shop: ShopProfile }> {
+  return apiFetch("/api/v2/employee/open-shop", {
+    method: "POST",
+    token,
+    body: { note },
+    localFallback: isLocalEngineToken(token) ? () => localShopEngine.openShopByEmployee(token, note) : undefined,
+  });
+}
+
+export async function employeeBreakApi(
+  token: string,
+  input: { action: "START" | "END"; breakType?: "LUNCH" | "PRAYER" }
+): Promise<{ log: TeamAttendanceLog; alreadyOnBreak?: boolean }> {
+  return apiFetch("/api/v2/employee/break", {
+    method: "POST",
+    token,
+    body: input,
+    localFallback: isLocalEngineToken(token) ? () => localShopEngine.employeeBreak(token, input) : undefined,
   });
 }
 

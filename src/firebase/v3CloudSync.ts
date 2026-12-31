@@ -276,6 +276,13 @@ function buildAttendancePayload(l: TeamAttendanceLog, existingCreatedAt?: Timest
     source: l.source,
     status: l.status,
     breakMinutes: Math.min(600, Math.max(0, Math.round(Number(l.breakMinutes) || 0))),
+    activeBreakType:
+      l.activeBreakType === "LUNCH" || l.activeBreakType === "PRAYER" ? l.activeBreakType : null,
+    activeBreakStartMs:
+      typeof l.activeBreakStartMs === "number" && l.activeBreakStartMs > 0
+        ? l.activeBreakStartMs
+        : null,
+    breakTakenCount: Math.min(50, Math.max(0, Math.round(Number(l.breakTakenCount) || 0))),
     lateMinutes: Math.min(1440, Math.max(0, Math.round(Number(l.lateMinutes) || 0))),
     earlyLeaveMinutes: Math.min(1440, Math.max(0, Math.round(Number(l.earlyLeaveMinutes) || 0))),
     overtimeMinutes: Math.min(1440, Math.max(0, Math.round(Number(l.overtimeMinutes) || 0))),
@@ -705,7 +712,6 @@ async function pushEmployeeActionToCloudImpl(
       const empPatch: Record<string, unknown> = {
         isCheckedIn: Boolean(snapshot.currentUser.isCheckedIn),
         lastCheckInMs: snapshot.currentUser.lastCheckInMs ?? null,
-        canCloseShop: Boolean(snapshot.currentUser.canCloseShop),
         updatedAtMs: snapshot.currentUser.updatedAt,
         updatedAt: serverTimestamp(),
       };
@@ -727,19 +733,33 @@ async function pushEmployeeActionToCloudImpl(
     }
   }
 
-  // Push shop closed state if Employee closed the shop
-  if (!snapshot.shop.isOpen && tracker.shopUpdatedAt !== snapshot.shop.updatedAt) {
+  // Push shop open/close state if authorized Employee toggled the shop
+  if (snapshot.currentUser.canCloseShop && tracker.shopUpdatedAt !== snapshot.shop.updatedAt) {
     try {
       const shopRef = doc(db, "v3Shops", shopId);
       const shopSnap = await getDoc(shopRef);
-      if (shopSnap.exists() && shopSnap.data().isOpen === true && snapshot.shop.updatedAt > (Number(shopSnap.data().updatedAtMs) || 0)) {
-        await updateDoc(shopRef, {
-          isOpen: false,
-          lastClosedAt: snapshot.shop.lastClosedAt ?? Date.now(),
-          lastClosedByName: clamp(snapshot.shop.lastClosedByName, 120),
-          updatedAtMs: snapshot.shop.updatedAt,
-          updatedAt: serverTimestamp(),
-        });
+      if (
+        shopSnap.exists() &&
+        Boolean(shopSnap.data().isOpen) !== Boolean(snapshot.shop.isOpen) &&
+        snapshot.shop.updatedAt > (Number(shopSnap.data().updatedAtMs) || 0)
+      ) {
+        if (snapshot.shop.isOpen) {
+          await updateDoc(shopRef, {
+            isOpen: true,
+            lastOpenedAt: snapshot.shop.lastOpenedAt ?? Date.now(),
+            lastOpenedByName: clamp(snapshot.shop.lastOpenedByName, 120),
+            updatedAtMs: snapshot.shop.updatedAt,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(shopRef, {
+            isOpen: false,
+            lastClosedAt: snapshot.shop.lastClosedAt ?? Date.now(),
+            lastClosedByName: clamp(snapshot.shop.lastClosedByName, 120),
+            updatedAtMs: snapshot.shop.updatedAt,
+            updatedAt: serverTimestamp(),
+          });
+        }
         tracker.shopUpdatedAt = snapshot.shop.updatedAt;
       }
     } catch {
@@ -747,7 +767,7 @@ async function pushEmployeeActionToCloudImpl(
     }
   }
 
-  // Push new attendance check-ins or check-outs by this employee
+  // Push new attendance check-ins, break toggles, or check-outs by this employee
   for (const log of snapshot.attendanceLogs.slice(0, 30)) {
     if (log.employeeId !== snapshot.currentUser.id) continue;
     const lid = cleanId(log.id);
@@ -764,6 +784,15 @@ async function pushEmployeeActionToCloudImpl(
       const attPatch: Record<string, unknown> = {
         status: log.status,
         breakMinutes: log.breakMinutes,
+        activeBreakType:
+          log.activeBreakType === "LUNCH" || log.activeBreakType === "PRAYER"
+            ? log.activeBreakType
+            : null,
+        activeBreakStartMs:
+          typeof log.activeBreakStartMs === "number" && log.activeBreakStartMs > 0
+            ? log.activeBreakStartMs
+            : null,
+        breakTakenCount: Math.min(50, Math.max(0, Math.round(Number(log.breakTakenCount) || 0))),
         lateMinutes: log.lateMinutes,
         earlyLeaveMinutes: log.earlyLeaveMinutes,
         overtimeMinutes: log.overtimeMinutes,
@@ -1159,6 +1188,13 @@ export function subscribeV3ShopCloud(params: {
             checkOutSource: d.checkOutSource,
             status: d.status,
             breakMinutes: Number(d.breakMinutes) || 0,
+            activeBreakType:
+              d.activeBreakType === "LUNCH" || d.activeBreakType === "PRAYER"
+                ? d.activeBreakType
+                : null,
+            activeBreakStartMs:
+              typeof d.activeBreakStartMs === "number" ? d.activeBreakStartMs : null,
+            breakTakenCount: typeof d.breakTakenCount === "number" ? d.breakTakenCount : 0,
             lateMinutes: Number(d.lateMinutes) || 0,
             earlyLeaveMinutes: Number(d.earlyLeaveMinutes) || 0,
             overtimeMinutes: Number(d.overtimeMinutes) || 0,

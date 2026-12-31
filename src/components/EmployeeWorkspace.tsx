@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Coffee,
   FileText,
   Info,
   Lock,
@@ -16,6 +17,7 @@ import {
   Moon,
   Navigation,
   Palette,
+  Play,
   RefreshCw,
   ScanFace,
   Send,
@@ -45,8 +47,10 @@ import {
   cancelEmployeeRequestApi,
   closeShopByEmployeeApi,
   employeeAutoAttendanceApi,
+  employeeBreakApi,
   employeeClockToggleApi,
   enrollEmployeeFaceApi,
+  openShopByEmployeeApi,
   recordEmployeeHeartbeatApi,
   sendSosEmployeeApi,
   submitEmployeeRequestApi,
@@ -74,10 +78,12 @@ import {
   getNativeBackgroundStatus,
   getSystemNotificationPermission,
   notifyNativeFaceVerified,
+  playAlertTone,
   requestNativeBackgroundSetup,
   requestSystemNotificationPermission,
   syncDutyForegroundService,
   triggerSystemNotification,
+  vibrateDevice,
 } from "../utils/notifications";
 import {
   NotificationBellButton,
@@ -165,6 +171,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
   const [empTab, setEmpTab] = useState<EmpTab>("ATTENDANCE");
   const [busy, setBusy] = useState(false);
   const [confirmCloseShop, setConfirmCloseShop] = useState(false);
+  const [confirmOpenShop, setConfirmOpenShop] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [themeStudioOpen, setThemeStudioOpen] = useState(false);
@@ -725,7 +732,25 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     );
   }, [attendanceLogs, todayDhakaDate]);
 
-  const liveExtraMs = activeSession ? Math.max(0, effectiveNowMs - activeSession.checkInMs) : 0;
+  const BREAK_DURATION_MS = 15 * 60 * 1000;
+  const activeBreakType = activeSession?.activeBreakType ?? null;
+  const activeBreakStartMs = activeSession?.activeBreakStartMs ?? null;
+  const isOnBreak = Boolean(activeSession && activeBreakStartMs && activeBreakStartMs > 0);
+  const breakElapsedMs =
+    isOnBreak && activeBreakStartMs
+      ? Math.min(BREAK_DURATION_MS, Math.max(0, effectiveNowMs - activeBreakStartMs))
+      : 0;
+  const breakRemainingMs = isOnBreak ? Math.max(0, BREAK_DURATION_MS - breakElapsedMs) : 0;
+
+  const liveExtraMs = activeSession
+    ? Math.max(
+        0,
+        effectiveNowMs -
+          activeSession.checkInMs -
+          (activeSession.breakMinutes || 0) * 60_000 -
+          breakElapsedMs
+      )
+    : 0;
 
   const todayStats = useMemo(() => {
     let totalMs = 0;
@@ -739,7 +764,11 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
       lateMinutes += l.lateMinutes || 0;
       const endMs = l.checkOutMs ?? (l.status === "ACTIVE" ? effectiveNowMs : l.checkInMs);
       const rawMs = Math.max(0, endMs - l.checkInMs);
-      const breakMs = l.checkOutMs ? (l.breakMinutes || 0) * 60_000 : 0;
+      const activeBreakDeductMs =
+        !l.checkOutMs && l.status === "ACTIVE" && l.activeBreakStartMs
+          ? Math.min(15 * 60_000, Math.max(0, effectiveNowMs - l.activeBreakStartMs))
+          : 0;
+      const breakMs = (l.breakMinutes || 0) * 60_000 + activeBreakDeductMs;
       const netMs = Math.max(0, rawMs - breakMs);
       totalMs += netMs;
       if (l.status !== "ACTIVE") {
@@ -961,8 +990,12 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           let autoAction: "AUTO_CHECKIN" | "AUTO_CHECKOUT" | undefined = triggerServerAction;
           let isPassiveCheckIn = false;
 
+          const onBreakNow = Boolean(
+            activeSessionRef.current?.activeBreakStartMs &&
+              Date.now() - activeSessionRef.current.activeBreakStartMs < BREAK_DURATION_MS
+          );
           if (!autoAction && autoWatchEnabled && shop.autoGeofenceEnabled && dist !== null && geoEval) {
-            if (activeSessionRef.current && geoEval.outsideForCheckOut) {
+            if (activeSessionRef.current && geoEval.outsideForCheckOut && !onBreakNow) {
               const isClearlyFar = dist > geoEval.checkOutThresholdMeters + Math.max(25, sAcc);
               const exitCheck = exitTrackerRef.current.recordOutside(Date.now(), isClearlyFar);
               if (exitCheck.confirmed) {
@@ -2135,6 +2168,107 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
     }
   };
 
+  const handleOpenShopNow = async () => {
+    setBusy(true);
+    try {
+      await openShopByEmployeeApi(
+        token,
+        `Opened by ${currentUser.name} (${currentUser.position}) with Owner permission.`
+      );
+      setConfirmOpenShop(false);
+      playAlertTone("success");
+      triggerBurst();
+      onToast(lang === "bn" ? "দোকান সফলভাবে খোলা (OPEN) হয়েছে!" : "Shop opened successfully!");
+      await onRefresh();
+      void syncToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Permission required");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartBreak = async (breakType: "LUNCH" | "PRAYER") => {
+    if (!activeSession) return;
+    setBusy(true);
+    try {
+      await employeeBreakApi(token, { action: "START", breakType });
+      playAlertTone("info");
+      vibrateDevice([140]);
+      onToast(
+        breakType === "PRAYER"
+          ? lang === "bn"
+            ? "নামাজের বিরতি শুরু (১৫ মিনিট) — কাজের টাইম পজ আছে।"
+            : "15-min Prayer Break started — work timer paused."
+          : lang === "bn"
+            ? "লাঞ্চ ব্রেক শুরু (১৫ মিনিট) — কাজের টাইম পজ আছে।"
+            : "15-min Lunch Break started — work timer paused."
+      );
+      await onRefresh();
+      void syncToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to start break");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEndBreak = async () => {
+    if (!activeSession) return;
+    setBusy(true);
+    try {
+      await employeeBreakApi(token, { action: "END" });
+      playAlertTone("success");
+      onToast(
+        lang === "bn"
+          ? "বিরতি শেষ — আবার কাজের টাইমার চালু হয়েছে!"
+          : "Break ended — work timer resumed!"
+      );
+      await onRefresh();
+      void syncToCloudNow().catch(() => undefined);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed to resume shift");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const breakAutoEndTriggeredRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!activeSession?.activeBreakStartMs) {
+      breakAutoEndTriggeredRef.current = null;
+      return;
+    }
+    if (breakRemainingMs > 0) return;
+    if (breakAutoEndTriggeredRef.current === activeSession.activeBreakStartMs) return;
+    breakAutoEndTriggeredRef.current = activeSession.activeBreakStartMs;
+
+    void (async () => {
+      try {
+        await employeeBreakApi(token, { action: "END" });
+        playAlertTone("warning");
+        vibrateDevice([220, 120, 220]);
+        const msg =
+          lang === "bn"
+            ? "১৫ মিনিটের বিরতি শেষ! আপনার কাজের টাইমার আবার চালু হয়েছে।"
+            : "15-minute break completed! Your work timer has resumed.";
+        onToast(msg);
+        void triggerSystemNotification({
+          title: lang === "bn" ? "১৫ মি. বিরতি শেষ" : "15-Min Break Complete",
+          body: msg,
+          type: "SYSTEM",
+          tag: "stm-break-ended",
+          severity: "info",
+          force: true,
+        });
+        await onRefresh();
+        void syncToCloudNow().catch(() => undefined);
+      } catch {
+        // fallback auto-complete handled by backend/local engine
+      }
+    })();
+  }, [activeSession?.activeBreakStartMs, breakRemainingMs, token, lang, onToast, onRefresh, syncToCloudNow]);
+
   const handleRaiseRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reqTitle.trim() || !reqReason.trim()) return;
@@ -2380,7 +2514,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
           {/* Funny Animated Bangladeshi Lungi-Clad Worker / Kamla Scene (Top Visual) */}
           <KamlaWorkerScene
             isWorking={Boolean(activeSession)}
-            isFrozen={Boolean((gpsLostAlert || presenceChallenge) && activeSession)}
+            isFrozen={Boolean((gpsLostAlert || presenceChallenge || isOnBreak) && activeSession)}
             lang={lang}
           />
 
@@ -2395,9 +2529,13 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     ? lang === "bn"
                       ? "স্থগিত"
                       : "PAUSED"
-                    : lang === "bn"
-                      ? "লাইভ"
-                      : "LIVE"}
+                    : isOnBreak
+                      ? lang === "bn"
+                        ? "বিরতিতে"
+                        : "ON BREAK"
+                      : lang === "bn"
+                        ? "লাইভ"
+                        : "LIVE"}
                 </span>
               )}
             </div>
@@ -2425,7 +2563,7 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
                     : todayTotalMinutes * 60000
                 }
                 totalMinutes={todayTotalMinutes}
-                isActive={Boolean(activeSession && !gpsLostAlert && !presenceChallenge)}
+                isActive={Boolean(activeSession && !gpsLostAlert && !presenceChallenge && !isOnBreak)}
                 progressPct={todayPct}
                 nf={nf}
                 lang={lang}
@@ -2810,12 +2948,36 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               />
             )}
 
-            {/* Permission-Gated Close Shop Button */}
+            {/* Permission-Gated Open / Close Shop Button */}
             {!shop.isOpen ? (
-              <div className="min-h-[48px] px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-500 flex items-center justify-center gap-1.5">
-                <Store className="w-4 h-4" />
-                <span>{lang === "bn" ? "দোকান আজ বন্ধ আছে" : "Shop is Closed"}</span>
-              </div>
+              currentUser.canCloseShop ? (
+                confirmOpenShop ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleOpenShopNow}
+                    className="min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <Store className="w-4 h-4" />
+                    <span>{lang === "bn" ? "নিশ্চিত দোকান খুলুন" : "Confirm Open Shop"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmOpenShop(true)}
+                    className="min-h-[48px] px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm"
+                  >
+                    <Store className="w-4 h-4" />
+                    <span>{lang === "bn" ? "দোকান খুলুন (অনুমোদিত)" : "Open Shop (Permitted)"}</span>
+                  </button>
+                )
+              ) : (
+                <div className="min-h-[48px] px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-500 flex items-center justify-center gap-1.5">
+                  <Store className="w-4 h-4" />
+                  <span>{lang === "bn" ? "দোকান আজ বন্ধ আছে" : "Shop is Closed"}</span>
+                </div>
+              )
             ) : currentUser.canCloseShop ? (
               confirmCloseShop ? (
                 <button
@@ -2881,6 +3043,84 @@ export const EmployeeWorkspace: React.FC<EmployeeWorkspaceProps> = ({
               </span>
             </button>
           </div>
+
+          {/* 15-Minute Anytime Lunch & Prayer Break Control (Active Shift Only) */}
+          {activeSession && (
+            isOnBreak ? (
+              <div className="rounded-2xl border-2 border-amber-500/70 bg-amber-500/12 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    {activeBreakType === "PRAYER" ? <Moon className="w-5 h-5" /> : <Coffee className="w-5 h-5" />}
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                      {activeBreakType === "PRAYER"
+                        ? lang === "bn"
+                          ? "নামাজের বিরতি চলছে (১৫ মি.)"
+                          : "Prayer Break Active (15m)"
+                        : lang === "bn"
+                          ? "লাঞ্চ ব্রেক চলছে (১৫ মি.)"
+                          : "Lunch Break Active (15m)"}
+                    </div>
+                    <div className="text-xl font-extrabold font-mono-tabular text-slate-900 dark:text-white flex items-baseline gap-2 flex-wrap">
+                      <span>
+                        {formatNumber(Math.floor(breakRemainingMs / 60000), nf)}:
+                        {String(Math.floor((breakRemainingMs % 60000) / 1000)).padStart(2, "0")}
+                      </span>
+                      <span className="text-[11px] font-sans font-medium text-slate-600 dark:text-slate-300">
+                        {lang === "bn" ? "বাকি আছে (কাজের টাইম পজ)" : "remaining (work timer paused)"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleEndBreak()}
+                  className="min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm"
+                >
+                  <Play className="w-4 h-4" />
+                  <span>{lang === "bn" ? "বিরতি শেষ · কাজে ফিরুন" : "End Break & Resume"}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-[#D5DFEC] dark:border-[#24334F] bg-slate-50/80 dark:bg-[#0B1120]/60 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                    <Coffee className="w-4 h-4 text-amber-500" />
+                    <span>{lang === "bn" ? "বিরতি (১৫ মিনিট — যেকোনো সময়)" : "15-Min Break (Anytime)"}</span>
+                  </span>
+                  {(activeSession.breakMinutes || 0) > 0 && (
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      {lang === "bn"
+                        ? `আজ নেওয়া: ${formatNumber(activeSession.breakMinutes, nf)} মি.`
+                        : `Taken: ${activeSession.breakMinutes}m`}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStartBreak("LUNCH")}
+                    className="min-h-[46px] px-4 rounded-xl border border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  >
+                    <Coffee className="w-4 h-4 shrink-0" />
+                    <span>{lang === "bn" ? "লাঞ্চ ব্রেক (১৫ মি.)" : "Lunch Break (15m)"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStartBreak("PRAYER")}
+                    className="min-h-[46px] px-4 rounded-xl border border-emerald-500/40 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  >
+                    <Moon className="w-4 h-4 shrink-0" />
+                    <span>{lang === "bn" ? "নামাজের বিরতি (১৫ মি.)" : "Prayer Break (15m)"}</span>
+                  </button>
+                </div>
+              </div>
+            )
+          )}
 
           <div
             className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
